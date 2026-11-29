@@ -4,6 +4,7 @@ export const SENTIMENTS = ['positive', 'negative', 'mixed', 'neutral', 'review']
 export type Sentiment = typeof SENTIMENTS[number];
 export type SocialAuthor = {
   id?: string; username?: string; name?: string; profileUrl?: string; avatar?: string;
+  avatarIsPlaceholder?: boolean;
   gender: 'male' | 'female' | 'not_provided' | 'organisation'; genderEvidence?: string;
 };
 export type SocialAnalysis = {
@@ -11,6 +12,8 @@ export type SocialAnalysis = {
   positive: string[]; negative: string[]; topics: string[]; reason: string;
   method: 'rules' | 'reviewed' | 'ai'; reviewedAt?: string; englishText?: string;
 };
+export type SocialAsset = {kind:'image'|'video';url:string;poster?:string;alt?:string};
+export type SocialPostPreview = {id:string;platform:SocialPlatform;url:string;format:string;image?:string;media?:SocialAsset[];author:SocialAuthor;postPublishedAt:string|null;postMonth?:string};
 export type SocialItem = {
   id: string; platform: SocialPlatform; kind: 'post' | 'comment'; postId: string;
   ownership: 'owned' | 'creator'; postPublishedAt: string | null; publishedAt: string | null;
@@ -21,6 +24,7 @@ export type SocialItem = {
   note?: string; textIsExcerpt?: boolean; summary?: string;
   postMonth?: string; publicationLabel?: string; postDatePrecision?: 'exact' | 'date' | 'relative';
   venueMatch?: 'confirmed' | 'needs_review';
+  originalText?: string; attachments?: SocialAsset[]; media?: SocialAsset[]; postPreview?: SocialPostPreview; nativeCommentId?:string; commentDateLabel?:string;
 };
 export type SocialCoverage = {
   platform: SocialPlatform; month: string; state: 'not_started' | 'running' | 'complete' | 'partial' | 'blocked';
@@ -69,6 +73,7 @@ export function canonicalSocialUrl(value: unknown, platform?: SocialPlatform) {
     for (const key of ['v','story_fbid','id','fbid','comment_id']) if (url.searchParams.has(key)) identity.set(key,url.searchParams.get(key)!);
     url.search = identity.toString();
     url.pathname = url.pathname.replace(/\/+$/,'') || '/';
+    if(host==='instagram.com')url.pathname=url.pathname.replace(/^\/[^/]+\/(p|reels?|tv)\/([A-Za-z0-9_-]+)(?=\/|$)/,'/$1/$2').replace(/^\/reels\//,'/reel/');
     return url.toString();
   } catch { return ''; }
 }
@@ -86,17 +91,18 @@ export function socialPostIdentity(item: SocialItem) {
   let identity = source || item.postId;
   if (source) {
     const url = new URL(source);
-    if (item.platform === 'instagram') identity = url.pathname.match(/^\/(?:p|reel|tv)\/([^/]+)/)?.[1] || identity;
+    if (item.platform === 'instagram') identity = url.pathname.match(/^\/(?:p|reels?|tv)\/([^/]+)/)?.[1] || identity;
     if (item.platform === 'tiktok') identity = url.pathname.match(/\/(?:video|photo)\/(\d+)/)?.[1] || identity;
     if (item.platform === 'facebook') identity = url.pathname.match(/\/(?:posts|videos|reel)\/(?:[^/]+\/)?(\d+)$/)?.[1] || url.searchParams.get('story_fbid') || url.searchParams.get('v') || url.searchParams.get('fbid') || identity;
   }
   return item.platform + ':' + identity;
 }
 export function consolidateSocialPosts(items: SocialItem[]) {
-  const posts = new Map<string, SocialItem>(), output: SocialItem[] = [];
+  const posts = new Map<string, SocialItem>();
   for (const item of items) {
-    if (item.kind !== 'post') { output.push(item); continue; }
-    const key = socialPostIdentity(item), prior = posts.get(key);
+    let native=item.nativeCommentId;
+    if(item.kind==='comment'&&!native){try{const url=new URL(item.url);native=url.searchParams.get('reply_comment_id')||url.searchParams.get('comment_id')||url.pathname.match(/\/c\/(\d+)/)?.[1];}catch{}if(!native&&/^comment:\d+(?:_\d+)?$/.test(item.id))native=item.id.replace(/^comment:/,'').split('_').at(-1);}
+    const key=item.kind==='post'?'post:'+socialPostIdentity(item):'comment:'+item.platform+':'+(native||item.id.replace(/^comment:/,'')),prior=posts.get(key);
     if (!prior) { posts.set(key, item); continue; }
     const api = [prior, item].find(value => value.origin === 'api');
     const reviewed = [prior, item].find(value => value.analysis.method === 'reviewed');
@@ -107,9 +113,9 @@ export function consolidateSocialPosts(items: SocialItem[]) {
     if (author.gender === 'not_provided' && other.author.genderEvidence) Object.assign(author, {gender:other.author.gender,genderEvidence:other.author.genderEvidence});
     const text = primary.text || other.text;
     const analysis = reviewed && [...reviewed.analysis.positive,...reviewed.analysis.negative].every(excerpt => text.includes(excerpt)) ? reviewed.analysis : primary.analysis;
-    posts.set(key, {...other,...primary,author:safeAuthor(author),text,analysis,summary:reviewed?.summary || primary.summary || other.summary,image:primary.image || other.image,observedAt:latest.observedAt,ownership:prior.ownership === 'owned' || item.ownership === 'owned' ? 'owned' : 'creator'});
+    posts.set(key, {...other,...primary,author:safeAuthor(author),text,analysis,originalText:primary.originalText??other.originalText,attachments:primary.attachments?.length?primary.attachments:other.attachments,media:primary.media?.length?primary.media:other.media,summary:reviewed?.summary || primary.summary || other.summary,image:primary.image || other.image,observedAt:latest.observedAt,ownership:prior.ownership === 'owned' || item.ownership === 'owned' ? 'owned' : 'creator'});
   }
-  return [...posts.values(), ...output];
+  return [...posts.values()];
 }
 const normalize = (text: string) => text.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 const positivePattern = /\b(?:amazing|excellent|delicious|perfect|beautiful|wonderful|fantastic|recommend(?:ed)?|highly suggested|great (?:food|service|place|view|experience)|best (?:food|restaurant|place|view)|loved? (?:it|this|the|your)|shkelq\w*|mrekull\w*|perfekt\w*|rekomando\w*|shume (?:mire|bukur|kenaqur)|teper (?:mire|bukur)|sugjero\w*|buonissim\w*|bellissim\w*|wunderbar|ausgezeichnet)\b|(?:\b(?:10|11|12)\s*\/\s*10\b)/i;
@@ -154,8 +160,9 @@ export function socialMatches(row: SocialItem, filters: {platform?:string;sentim
   if(filters.platform&&filters.platform!=='all'&&row.platform!==filters.platform)return false;
   if(filters.view==='creators'&&(row.kind!=='post'||row.ownership!=='creator'))return false;
   if(filters.view==='posts'&&row.kind!=='post')return false;
+  if(filters.view==='comments'&&row.kind!=='comment')return false;
   if(filters.kind&&filters.kind!=='all'&&row.kind!==filters.kind)return false;
   if(filters.view==='feedback'&&(row.venueMatch==='needs_review'||row.analysis.relevance!=='venue'||row.kind==='post'&&row.ownership==='owned'))return false;
   if(filters.sentiment&&filters.sentiment!=='all'&&row.analysis.sentiment!==filters.sentiment&&!(row.analysis.sentiment==='mixed'&&['positive','negative'].includes(filters.sentiment)))return false;
-  const search=normalize((filters.search||'').trim());return !search||normalize([row.author.name,row.author.username,row.text,...row.analysis.topics].join(' ')).includes(search);
+  const search=normalize((filters.search||'').trim());return !search||normalize([row.author.name,row.author.username,row.originalText||row.text,...row.analysis.topics].join(' ')).includes(search);
 }

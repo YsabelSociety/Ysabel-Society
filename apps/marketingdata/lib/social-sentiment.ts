@@ -81,6 +81,36 @@ export function safeAuthor(author: SocialAuthor): SocialAuthor {
   const gender = author.gender === 'organisation' || (['male','female'].includes(author.gender) && !!author.genderEvidence?.trim()) ? author.gender : 'not_provided';
   return {...author,gender,genderEvidence:gender==='not_provided'?undefined:author.genderEvidence};
 }
+export function socialPostIdentity(item: SocialItem) {
+  const source = canonicalSocialUrl(item.postUrl || item.url, item.platform);
+  let identity = source || item.postId;
+  if (source) {
+    const url = new URL(source);
+    if (item.platform === 'instagram') identity = url.pathname.match(/^\/(?:p|reel|tv)\/([^/]+)/)?.[1] || identity;
+    if (item.platform === 'tiktok') identity = url.pathname.match(/\/(?:video|photo)\/(\d+)/)?.[1] || identity;
+    if (item.platform === 'facebook') identity = url.pathname.match(/\/(?:posts|videos|reel)\/(?:[^/]+\/)?(\d+)$/)?.[1] || url.searchParams.get('story_fbid') || url.searchParams.get('v') || url.searchParams.get('fbid') || identity;
+  }
+  return item.platform + ':' + identity;
+}
+export function consolidateSocialPosts(items: SocialItem[]) {
+  const posts = new Map<string, SocialItem>(), output: SocialItem[] = [];
+  for (const item of items) {
+    if (item.kind !== 'post') { output.push(item); continue; }
+    const key = socialPostIdentity(item), prior = posts.get(key);
+    if (!prior) { posts.set(key, item); continue; }
+    const api = [prior, item].find(value => value.origin === 'api');
+    const reviewed = [prior, item].find(value => value.analysis.method === 'reviewed');
+    const latest = prior.observedAt > item.observedAt ? prior : item;
+    const primary = api || latest, other = primary === prior ? item : prior;
+    const author = {...other.author, ...Object.fromEntries(Object.entries(primary.author).filter(([,value]) => value != null && value !== ''))} as SocialAuthor;
+    if (!primary.author.username && other.author.username) author.username = other.author.username;
+    if (author.gender === 'not_provided' && other.author.genderEvidence) Object.assign(author, {gender:other.author.gender,genderEvidence:other.author.genderEvidence});
+    const text = primary.text || other.text;
+    const analysis = reviewed && [...reviewed.analysis.positive,...reviewed.analysis.negative].every(excerpt => text.includes(excerpt)) ? reviewed.analysis : primary.analysis;
+    posts.set(key, {...other,...primary,author:safeAuthor(author),text,analysis,summary:reviewed?.summary || primary.summary || other.summary,image:primary.image || other.image,observedAt:latest.observedAt,ownership:prior.ownership === 'owned' || item.ownership === 'owned' ? 'owned' : 'creator'});
+  }
+  return [...posts.values(), ...output];
+}
 const normalize = (text: string) => text.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 const positivePattern = /\b(?:amazing|excellent|delicious|perfect|beautiful|wonderful|fantastic|recommend(?:ed)?|highly suggested|great (?:food|service|place|view|experience)|best (?:food|restaurant|place|view)|loved? (?:it|this|the|your)|shkelq\w*|mrekull\w*|perfekt\w*|rekomando\w*|shume (?:mire|bukur|kenaqur)|teper (?:mire|bukur)|sugjero\w*|buonissim\w*|bellissim\w*|wunderbar|ausgezeichnet)\b|(?:\b(?:10|11|12)\s*\/\s*10\b)/i;
 const negativePattern = /\b(?:terrible|awful|horrible|disgusting|disappoint\w*|rude|unfriendly|unwelcoming|overpriced|overcharged|worst|poor (?:food|service|quality)|bad (?:food|service|experience)|slow (?:service|staff)|cold food|never again|not recommend|wouldn.t recommend|shtrenjt\w*|keq\w*|tmerr\w*|zhgenj\w*|skandal\w*|paprofesion\w*|mos shkoni|s.rekomando\w*|nuk (?:rekomando\w*|ia vlen)|priten\w*|prit\w* (?:gjate|shume)|arrogant\w*)\b/i;

@@ -181,7 +181,7 @@ const dateOptions = [
 const headings: Record<string, [string, string]> = {
   'Data Center': ['A quiet place for daily updates.', 'Refresh sources, manage imports, and explore the report archive.'],
   'Seven Rooms': ['Guest Intelligence', 'Understand who visits, how they return, and who to speak to next.'],
-  Reviews: ['Reviews', 'Google Business and SevenRooms feedback, guest details and reports.'],
+  Reviews: ['Reviews', 'Google Business, SevenRooms and social media feedback, guest details and reports.'],
   'Admin Panel': [
     'Admin panel',
     'Manage conversations, connections and preferences for Ysabel Society.',

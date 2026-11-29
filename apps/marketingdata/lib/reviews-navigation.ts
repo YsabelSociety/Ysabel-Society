@@ -1,11 +1,11 @@
-export type ReviewSource = 'google' | 'sevenrooms';
+export type ReviewSource = 'google' | 'sevenrooms' | 'social';
 export const reviewVenues = ['all', 'asian', 'italian', 'garden'] as const;
 const legacyTabs = ['Reviews & Comments', 'Guest Feedback'];
 
 export function reviewLocation(search: string) {
   const query = new URLSearchParams(search);
   const legacy = legacyTabs.includes(query.get('sr_tab') || '');
-  const source: ReviewSource = query.get('reviews_source') === 'sevenrooms' ||
+  const source: ReviewSource = query.get('reviews_source') === 'social' ? 'social' : query.get('reviews_source') === 'sevenrooms' ||
     (!query.has('reviews_source') && legacy) ? 'sevenrooms' : 'google';
   const selectedVenue = query.get('reviews_venue') || (legacy ? query.get('sr_venue') : '') || 'all';
   const venue = reviewVenues.includes(selectedVenue as typeof reviewVenues[number]) ? selectedVenue : 'all';

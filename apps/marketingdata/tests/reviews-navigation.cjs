@@ -34,4 +34,6 @@ test('source filters accept only known venues and valid reporting months',()=>{
  assert.equal(url.searchParams.get('reviews_venue'),'all');
  assert.equal(url.searchParams.has('reviews_month'),false);
  assert.equal(mod.reviewsHref('google'),'/marketingdata?reviews_source=google#Reviews');
+ assert.equal(mod.reviewLocation('?reviews_source=social').source,'social');
+ assert.equal(mod.reviewsHref('social'),'/marketingdata?reviews_source=social#Reviews');
 });

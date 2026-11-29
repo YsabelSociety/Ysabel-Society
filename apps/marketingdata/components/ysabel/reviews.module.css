@@ -7,5 +7,5 @@
 .sources button:focus-visible, .venue select:focus-visible { outline: 2px solid #557c65; outline-offset: 3px; }
 .venue { display: flex; align-items: center; gap: .75rem; color: #67756d; font-size: .875rem; }
 .venue select { min-height: 2.75rem; padding: .65rem 2rem .65rem .875rem; border-radius: .75rem; border: 1px solid rgba(45,73,58,.13); background-color: rgba(255,255,255,.8); color: #293e33; font: inherit; }
-@media(max-width:640px) { .toolbar { align-items: stretch; margin-bottom: 1.25rem; } .sources { display: flex; width: 100%; } .sources button { flex: 1; justify-content: center; padding: .75rem .6rem; } .venue { width: 100%; justify-content: space-between; } .venue select { flex: 1; max-width: 16rem; } }
+@media(max-width:640px) { .toolbar { align-items: stretch; margin-bottom: 1.25rem; } .sources { display: flex; width: 100%; } .sources button { flex: 1; min-width: 8rem; justify-content: center; padding: .75rem .6rem; } .venue { width: 100%; justify-content: space-between; } .venue select { flex: 1; max-width: 16rem; } }
 @media(prefers-reduced-motion:reduce) { .sources button { transition: none; } }

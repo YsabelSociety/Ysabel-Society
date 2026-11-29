@@ -205,7 +205,7 @@ function AdminDashboard({
             </button>
             <button
               className="secondary"
-              onClick={() => onNavigate('Google Business')}
+              onClick={() => onNavigate('Reviews')}
             >
               Guest reviews <ArrowUpRight size={15} />
             </button>

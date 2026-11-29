@@ -1,3 +1,4 @@
+import { reviewsHref } from './reviews-navigation';
 import { jsPDF } from 'jspdf';
 import { feedbackMonthLabel, groupFeedbackByMonth, feedbackRatingLabel } from './sevenrooms-feedback';
 import { appPath } from './app-path';
@@ -250,7 +251,7 @@ export async function createGuestReviewPDF(rows: GuestReview[], scope: GuestRevi
     text(label, x + 9, y + 9, 7.5, true, '#1D3428');
     doc.setDrawColor('#1D3428'); doc.setLineWidth(.65);
     doc.line(x + width - 16, y + 10, x + width - 10, y + 4); doc.line(x + width - 15, y + 4, x + width - 10, y + 4); doc.line(x + width - 10, y + 4, x + width - 10, y + 9);
-    doc.link(x, y - 5, width, 23, { url: 'https://ysabelsociety.com/marketingdata?' + new URLSearchParams({ sr_tab: 'Reviews & Comments', sr_venue: row.venue }) + '#Seven%20Rooms' });
+    doc.link(x, y - 5, width, 23, { url: 'https://ysabelsociety.com' + reviewsHref('sevenrooms', {venue: row.venue, month: scope.month}) });
     y += 30;
   };
   const venueBanner = (name: string, detail: string, height: number, large = false) => {

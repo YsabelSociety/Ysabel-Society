@@ -35,7 +35,7 @@ export const CONNECTION_VIEWS = [
       'Use the Google account that owns or manages the verified Ysabel Society location on Google Maps.',
       'Request Business Profile API access for the Google Cloud project. A quota of zero means Google has not approved access yet. Enabling an API alone does not grant access.',
       'Enable My Business Account Management, Business Information, Business Profile Performance and Google My Business API (reviews). Use the existing Google OAuth client and callback below.',
-      'Authorize Business Profile access, then select only the Ysabel Society location. The app imports Search, Maps and customer actions; the Google Business page separately imports every available page of reviews.',
+      'Authorize Business Profile access, then select only the Ysabel Society location. The app imports Search, Maps and customer actions. Google feedback and reports appear in Reviews; manage review imports in Data Center.',
     ],
     capability:
       'The Ysabel Society business location on Google Maps: discovery, calls, directions, website clicks and customer reviews. Requires Google Business Profile API approval and access to the location.',

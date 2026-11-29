@@ -1,5 +1,5 @@
 export type DashboardDestination = {
-  page: 'Performance' | 'Website' | 'Google Business';
+  page: 'Performance' | 'Website' | 'Google Business' | 'Reviews';
   channel: string;
   metric: string;
 };
@@ -9,7 +9,7 @@ export type OpenDashboardData = (channel: string, metric: string) => void;
 // Keep homepage links attached to their actual source and measurement.
 export function dashboardDestination(channel: string, metric: string): DashboardDestination {
   return {
-    page: channel === 'Website' ? 'Website' : channel === 'Google Business' ? 'Google Business' : 'Performance',
+    page: channel === 'Google Business' && metric === 'reviews' ? 'Reviews' : channel === 'Website' ? 'Website' : channel === 'Google Business' ? 'Google Business' : 'Performance',
     channel,
     metric,
   };

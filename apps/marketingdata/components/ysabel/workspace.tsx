@@ -6,6 +6,7 @@ import { lazy, Suspense, memo, useState, useEffect, useLayoutEffect, useMemo, us
 import { VisitedPanel } from './visited-panel';
 import { dashboardDestination, type DashboardJump } from '@/lib/dashboard-navigation';
 import { useDashboardNavigation } from './use-dashboard-navigation';
+import { legacySevenRoomsReviews, reviewLocation, reviewsHref } from '@/lib/reviews-navigation';
 import {
   LayoutDashboard,
   ChartNoAxesCombined,
@@ -37,6 +38,7 @@ import {
   RefreshCw,
   ShieldCheck,
   MessageCircle,
+  MessageSquareText,
   AtSign,
 } from 'lucide-react';
 import {
@@ -112,8 +114,8 @@ const SettingsPage = deferredSection('settings', () => import('./system-pages').
 const AdminPanel = deferredSection('administration', () => import('./admin-panel').then(m=>({default:m.AdminPanel})));
 const SourceReports = deferredSection('source reports', () => import('./source-reports').then(m=>({default:m.SourceReports})));
 const CommunityPage = deferredSection('inbox', () => loadCommunity().then(m=>({default:m.CommunityPage})));
-const GoogleReviews = deferredSection('Google reviews', () => loadCommunity().then(m=>({default:m.GoogleReviews})));
-const sectionLoads: Record<string, () => Promise<unknown>> = {Performance:loadAnalytics,Audience:loadAnalytics,Website:loadAnalytics,'Email Marketing':()=>import('./email-marketing'),Insights:loadAnalytics,Comparisons:loadAnalytics,'Google Business':loadCommunity,Inbox:loadCommunity,Reports:loadReports,'Content Intelligence':loadContent,'Seven Rooms':()=>import('./sevenrooms'),'Data Center':()=>import('./data-center'),'Admin Panel':()=>import('./admin-panel'),Settings:()=>import('./system-pages')};
+const Reviews = deferredSection('reviews', () => import('./reviews'));
+const sectionLoads: Record<string, () => Promise<unknown>> = {Performance:loadAnalytics,Audience:loadAnalytics,Website:loadAnalytics,'Email Marketing':()=>import('./email-marketing'),Insights:loadAnalytics,Comparisons:loadAnalytics,'Google Business':()=>import('./source-reports'),Reviews:()=>import('./reviews'),Inbox:loadCommunity,Reports:loadReports,'Content Intelligence':loadContent,'Seven Rooms':()=>import('./sevenrooms'),'Data Center':()=>import('./data-center'),'Admin Panel':()=>import('./admin-panel'),Settings:()=>import('./system-pages')};
 function preloadSection(name:string) { void sectionLoads[name]?.().catch(()=>{}); }
 import { useInboxSync } from './use-inbox-sync';
 import { useAutoRefresh } from './use-auto-refresh';
@@ -136,6 +138,7 @@ const groups = [
     label: 'COMMUNITY',
     items: [
       ['Inbox', MessageCircle],
+      ['Reviews', MessageSquareText],
       ['Seven Rooms', Users],
     ],
   },
@@ -178,6 +181,7 @@ const dateOptions = [
 const headings: Record<string, [string, string]> = {
   'Data Center': ['A quiet place for daily updates.', 'Refresh sources, manage imports, and explore the report archive.'],
   'Seven Rooms': ['Guest Intelligence', 'Understand who visits, how they return, and who to speak to next.'],
+  Reviews: ['Reviews', 'Google Business and SevenRooms feedback, guest details and reports.'],
   'Admin Panel': [
     'Admin panel',
     'Manage conversations, connections and preferences for Ysabel Society.',
@@ -350,6 +354,11 @@ export default function Workspace({
   const navigate = useCallback((name: string) => {
     if (!names.includes(name)) return;
     setDashboardJump(null);
+    if (name === 'Reviews' || location.hash === '#Reviews') {
+      const url = new URL(location.href);
+      url.hash = name;
+      history.replaceState(history.state, '', url);
+    }
     if (name === 'Overview') setDate('This Month');
     setMobileMenuOpen(false);
     if (name === 'Connections' || name === 'Data Sources') { setDataCenterSection('access'); setPage('Data Center'); }
@@ -376,6 +385,12 @@ export default function Workspace({
   }, [page]);
   useEffect(() => {
     const read = () => {
+      if (legacySevenRoomsReviews(location.search, location.hash)) {
+        const selected = reviewLocation(location.search);
+        history.replaceState(history.state, '', reviewsHref('sevenrooms', selected));
+        setPage('Reviews');
+        return;
+      }
       let name =
         location.pathname.replace(/\/$/, '') === '/marketingdata/admin'
           ? 'Admin Panel'
@@ -575,24 +590,20 @@ export default function Workspace({
     ready: false,
     error: '',
   });
-  const communityKind =
-    page === 'Google Business'
-      ? 'review'
-      : page === 'Inbox'
-        ? 'message'
-        : '';
+  const communityKind = page === 'Inbox' ? 'message' : '';
+  const independentSourcePage = page === 'Email Marketing' || page === 'Reviews';
   const communityReady =
     !communityKind ||
     (communityLoad.kind === communityKind && communityLoad.ready);
   const initialError =
     (!data.ready ? data.error : '') ||
-    (page !== 'Email Marketing' && !source.ready ? source.error : '') ||
+    (!independentSourcePage && !source.ready ? source.error : '') ||
     (communityKind === communityLoad.kind ? communityLoad.error : '');
   const initialReady =
-    data.ready && (page === 'Email Marketing' || source.ready) && communityReady && !initialError;
+    data.ready && (independentSourcePage || source.ready) && communityReady && !initialError;
   const initialStages = [
     data.ready,
-    ...(page === 'Email Marketing' ? [] : [source.ready]),
+    ...(independentSourcePage ? [] : [source.ready]),
     ...(communityKind ? [communityReady] : []),
   ];
   const initialProgress =
@@ -786,7 +797,7 @@ export default function Workspace({
                       {heading[1]}
                     </p>
                   </div>
-                  {page !== 'Admin Panel' && page !== 'Seven Rooms' && page !== 'Data Center' && page !== 'Email Marketing' && (
+                  {page !== 'Admin Panel' && page !== 'Seven Rooms' && page !== 'Reviews' && page !== 'Data Center' && page !== 'Email Marketing' && (
                     <button
                       className="secondary"
                       onClick={() => setExportOpen(true)}
@@ -795,7 +806,7 @@ export default function Workspace({
                     </button>
                   )}
                 </div>
-                {page !== 'Admin Panel' && page !== 'Seven Rooms' && page !== 'Data Center' && page !== 'Email Marketing' && (
+                {page !== 'Admin Panel' && page !== 'Seven Rooms' && page !== 'Reviews' && page !== 'Data Center' && page !== 'Email Marketing' && (
                   <div className="filter-row">
                     <div className="inline-controls">
                       <CalendarDays size={15} />
@@ -850,7 +861,7 @@ export default function Workspace({
                     <span className="freshness"><span className="small-dot" />{!source.ready ? (source.error ? 'Data unavailable · reconnecting' : 'Loading data…') : source.detailsPending ? 'Loading source details…' : source.mode === 'live' ? sourceFeedLabel(source.sourceStatus, ['Google Business', 'Website'].includes(page) ? page : undefined) : 'Preview data'}</span>
                   </div>
                 )}
-                {page !== 'Admin Panel' && page !== 'Seven Rooms' && page !== 'Data Center' && page !== 'Email Marketing' && date === 'Custom Range' && (
+                {page !== 'Admin Panel' && page !== 'Seven Rooms' && page !== 'Reviews' && page !== 'Data Center' && page !== 'Email Marketing' && date === 'Custom Range' && (
                   <div className="custom-dates">
                     <label>
                       From
@@ -887,7 +898,7 @@ export default function Workspace({
                     <button onClick={() => void data.load()}>Retry</button>
                   </div>
                 )}
-                {source.error && (
+                {page !== 'Reviews' && source.error && (
                   <div className="save-error" role="alert">
                     {source.error}
                   </div>
@@ -968,24 +979,19 @@ export default function Workspace({
                       reports={source.mode === 'live' && <AnalyticsReady ready={source.detailsReady} error={source.error}><SourceReports tables={source.tables} group="website" archive={false} title="Website activity details" /></AnalyticsReady>}
                     /></AnalyticsReady>
                   )}
-                  {page === 'Google Business' && (
-                    <>
-                      <GoogleReviews
-                        range={range}
-                        timezone={data.settings.timezone}
-                        onLoadState={setCommunityLoad}
-                      >
-                        {source.mode === 'live' && (
-                          <AnalyticsReady ready={source.detailsReady} error={source.error}><SourceReports
-                            tables={source.tables}
-                            group="google"
-                            archive={false}
-                            daily={rows}
-                            title="Google Business reports"
-                          /></AnalyticsReady>
-                        )}
-                      </GoogleReviews>
-                    </>
+                  {page === 'Reviews' && <Reviews
+                    range={range}
+                    timezone={data.settings.timezone}
+                    navigation={dashboardJump?.page === 'Reviews' ? dashboardJump : null}
+                  />}
+                  {page === 'Google Business' && source.mode === 'live' && (
+                    <AnalyticsReady ready={source.detailsReady} error={source.error}><SourceReports
+                      tables={source.tables}
+                      group="google"
+                      archive={false}
+                      daily={rows}
+                      title="Google Business reports"
+                    /></AnalyticsReady>
                   )}
                   {page === 'Inbox' && (
                     <CommunityPage

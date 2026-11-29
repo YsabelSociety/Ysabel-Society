@@ -658,7 +658,7 @@ export function ConnectionAssistant({
                   <p>
                     After approval, use Find / refresh accounts above, choose
                     Ysabel Society, then Connect & import data. Customer reviews
-                    are imported from the Google Business page.
+                    and reports appear in Reviews. Manage review imports in Data Center.
                   </p>
                 </div>
               )}

@@ -6,7 +6,7 @@ function load(file,requireModule,globals={}) {
 }
 test('homepage links retain the specific platform and measurement',()=>{
  const {dashboardDestination}=load('lib/dashboard-navigation.ts',()=>{});
- for(const [channel,metric,page] of [['Instagram','views','Performance'],['Facebook','profileViews','Performance'],['TikTok','profileViews','Performance'],['Website','pageViews','Website'],['Website','sessions','Website'],['Google Business','search','Google Business'],['Google Business','maps','Google Business'],['Google Business','reviews','Google Business'],['All','reach','Performance']]) assert.deepEqual(dashboardDestination(channel,metric),{page,channel,metric});
+ for(const [channel,metric,page] of [['Instagram','views','Performance'],['Facebook','profileViews','Performance'],['TikTok','profileViews','Performance'],['Website','pageViews','Website'],['Website','sessions','Website'],['Google Business','search','Google Business'],['Google Business','maps','Google Business'],['Google Business','reviews','Reviews'],['All','reach','Performance']]) assert.deepEqual(dashboardDestination(channel,metric),{page,channel,metric});
 });
 test('reopening retained Performance switches the platform and exits a previous Stories view',()=>{
  const slots=[],effects=[];let cursor=0;

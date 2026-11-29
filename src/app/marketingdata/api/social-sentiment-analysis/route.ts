@@ -40,7 +40,13 @@ export async function POST(req:Request){
         if(!lock.modified)throw new Error('Another analysis batch is finishing. Retry shortly.');
         try{
           const analysis=await fetch('https://api.openai.com/v1/responses',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({model:AI_MODEL,store:false,instructions,input:JSON.stringify({type:item.kind,postOwnership:item.ownership,originalText:item.text,parentCaption:item.parentText||'',source:item.platform}),reasoning:{effort:'low'},max_output_tokens:3500,text:{format:{type:'json_schema',name:'social_sentiment',strict:true,schema}}}),signal:AbortSignal.timeout(45000)});
-          if(!analysis.ok)throw new Error(analysis.status===429?'The analysis service reached its usage limit. Saved source data is retained.':'The review-analysis service could not read this batch. Retry later.');
+          if(!analysis.ok){
+            if(analysis.status===429)throw new Error('The analysis service reached its usage limit. Saved source data is retained.');
+            if([401,403].includes(analysis.status))throw new Error('The existing review-analysis connection was rejected (HTTP '+analysis.status+'). Check that connection in Data Center. Saved source data is retained.');
+            const failure=await analysis.json().catch(()=>null);
+            const detail=String(failure?.error?.message||'No additional explanation was supplied.').replaceAll(key,'[redacted]').replace(/(?:sk|ek)-[A-Za-z0-9_-]{8,}/g,'[redacted]').slice(0,450);
+            throw new Error('The review-analysis service rejected this request (HTTP '+analysis.status+'). '+detail);
+          }
           const output=await analysis.json();if(output.status!=='completed')throw new Error('The contextual analysis was incomplete. Retry the saved batch.');
           const text=output.output?.flatMap((entry:{content?:{type:string;text?:string}[]})=>entry.content||[]).filter((part:{type:string})=>part.type==='output_text').map((part:{text:string})=>part.text).join('');
           result=validate(JSON.parse(text||'null'),item.text);await store.setJSON(hash,result);

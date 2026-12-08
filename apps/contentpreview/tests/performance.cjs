@@ -10,6 +10,19 @@ function read(file, globals = {}) {
   return exports;
 }
 async function main() {
+  const { restoreRememberedSession } = read('lib/remembered-session.ts');
+  const stored = 'existing-device';
+  for (const status of [401, 503]) {
+    await assert.rejects(restoreRememberedSession(stored, async () => new Response('Unavailable', { status })));
+  }
+  assert.equal(await restoreRememberedSession(stored, async (_url, init) => {
+    assert.equal(init.headers.get('authorization'), 'Bearer ' + stored);
+    assert.equal(init.method, 'POST');
+    assert.equal(init.credentials, 'same-origin');
+    return Response.json({ authenticated: true, token: 'restored-device' });
+  }), 'restored-device');
+  assert.equal(await restoreRememberedSession('', async () => Response.json({ authenticated: false })), null);
+
   const { createWorkspaceLoader } = read('lib/workspace-loader.ts');
   let requests = 0, status = 200;
   const loader = createWorkspaceLoader(async (_url, init) => {

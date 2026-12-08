@@ -49,6 +49,7 @@ import { bindSlideVideoPlayback, currentGridVideo, pauseOtherPreviewVideos, play
 import { usePreviewView } from '@/lib/use-preview-view';
 import { bindFeedPointerDrag } from '@/lib/feed-pointer-drag';
 import { createWorkspaceLoader } from '@/lib/workspace-loader';
+import { restoreRememberedSession } from '@/lib/remembered-session';
 import { FEED_SIZE, emptyFeed, readStoredFeed, readStoredFeedRows, workspacePayload, writeStoredFeed } from '@/lib/feed-layout';
 
 const loadOccasions = () => import('@/components/occasions-calendar');
@@ -320,14 +321,13 @@ function moveCaptionBetweenPools(pool: CaptionPool, captionId: string, target: '
   };
 }
 
-function mediaUrl(asset: Pick<Asset, 'id' | 'url' | 'publicPath'>, token = '') {
+function mediaUrl(asset: Pick<Asset, 'id' | 'url' | 'publicPath'>) {
   const incoming = asset.publicPath || asset.url || '/contentpreview/api/media/' + asset.id;
   const source = incoming.startsWith('/api/') ? '/contentpreview' + incoming
     : incoming.startsWith('/') && !incoming.startsWith('/contentpreview/') && !incoming.startsWith('/contentpreview-app/')
       ? '/contentpreview-app' + incoming : incoming;
-  if (!token || !source.startsWith('/contentpreview/api/media/')) return source;
-  const cleanSource = source.split('?')[0];
-  return `${cleanSource}?access_token=${encodeURIComponent(token)}`;
+  // Protected previews authenticate with the same-origin device cookie.
+  return source.startsWith('/contentpreview/api/media/') ? source.split('?')[0] : source;
 }
 
 type MediaVariant = 'thumbnail' | 'display';
@@ -495,9 +495,7 @@ function ensureMediaVariants(asset: Asset) {
       if (!original.ok) throw new Error('Original media unavailable');
       const optimized = await createOptimizedMedia(await original.blob());
       if (!optimized.thumbnail) throw new Error('Image optimization failed');
-      const source = new URL(asset.url, window.location.origin);
-      const token = source.searchParams.get('access_token');
-      const endpoint = `/contentpreview/api/media/${encodeURIComponent(asset.id)}/preview${token ? `?access_token=${encodeURIComponent(token)}` : ''}`;
+      const endpoint = `/contentpreview/api/media/${encodeURIComponent(asset.id)}/preview`;
       const form = new FormData();
       form.append('thumbnail', optimized.thumbnail, 'thumbnail.webp');
       if (optimized.display) form.append('display', optimized.display, 'display.webp');
@@ -537,9 +535,7 @@ function recoverLegacyVideo(asset: Asset) {
       });
       const converted = await normalizeVideo(original, true);
       const optimized = await createOptimizedMedia(converted);
-      const source = new URL(asset.url, window.location.origin);
-      const accessToken = source.searchParams.get('access_token');
-      const endpoint = `/contentpreview/api/media/${encodeURIComponent(asset.id)}/video${accessToken ? `?access_token=${encodeURIComponent(accessToken)}` : ''}`;
+      const endpoint = `/contentpreview/api/media/${encodeURIComponent(asset.id)}/video`;
       const form = new FormData(); form.append('file', converted);
       if (optimized.thumbnail) form.append('thumbnail', optimized.thumbnail, 'thumbnail.webp');
       const saved = await fetch(endpoint, { method: 'POST', body: form });
@@ -557,7 +553,7 @@ function recoverLegacyVideo(asset: Asset) {
   return task;
 }
 
-function readPublishedSnapshot(publication?: Publication, token = '') {
+function readPublishedSnapshot(publication?: Publication) {
   if (!publication) return null;
   try {
     const parsed = JSON.parse(publication.snapshot) as { positions?: (string | null)[]; assets?: (Asset & { publicPath?: string })[] };
@@ -565,7 +561,7 @@ function readPublishedSnapshot(publication?: Publication, token = '') {
     const assets = (parsed.assets || []).map((asset) => ({
       ...asset,
       slides: Array.isArray(asset.slides) ? asset.slides : [],
-      url: mediaUrl(asset, token),
+      url: mediaUrl(asset),
     }));
     return { positions, assets };
   } catch { return null; }
@@ -1179,6 +1175,8 @@ export function Inspector({ asset, assets, onChange, onClose, onRemove, onDuplic
 export default function YsabelWorkspace() {
   const [workspaceLoader] = useState(() => createWorkspaceLoader<WorkspaceData>());
   const [authState, setAuthState] = useState<'checking' | 'login' | 'ready'>('checking');
+  const [logoutError, setLogoutError] = useState('');
+  const logoutInFlight = useRef(false);
   const [connectionError, setConnectionError] = useState('');
   const [connectionAttempt, setConnectionAttempt] = useState(0);
   const [authToken, setAuthToken] = useState('');
@@ -1293,7 +1291,7 @@ export default function YsabelWorkspace() {
   const selectedAsset = assets.find((asset) => asset.id === selectedId) || null;
   const byId = useMemo(() => new Map(assets.map((asset) => [asset.id, asset])), [assets]);
   const activePublication = publications.find((publication) => publication.boardId === activeBoardId);
-  const publishedSnapshot = useMemo(() => readPublishedSnapshot(activePublication, authToken), [activePublication, authToken]);
+  const publishedSnapshot = useMemo(() => readPublishedSnapshot(activePublication), [activePublication]);
   const displayPositions = edit ? positions : (publishedSnapshot?.positions || positions);
   const displayAssets = edit ? assets : (publishedSnapshot?.assets || assets);
   const displayById = useMemo(() => new Map(displayAssets.map((asset) => [asset.id, asset])), [displayAssets]);
@@ -1311,50 +1309,37 @@ export default function YsabelWorkspace() {
   };
 
   useEffect(() => {
+    if (authState !== 'checking') return;
     let cancelled = false;
     setConnectionError('');
-    const storedToken = readSessionToken();
-    if (storedToken) setAuthToken(storedToken);
-    const headers = new Headers();
-    if (storedToken) headers.set('authorization', `Bearer ${storedToken}`);
-    const session = storedToken
-      ? workspaceLoader.prime(storedToken).then(() => ({ authenticated: true, token: storedToken })).catch((error: Error) => {
-          if (error.message === 'SESSION_EXPIRED') return { authenticated: false, token: '' };
-          throw error;
-        })
-      : fetch('/contentpreview/api/auth/session', { cache: 'no-store', credentials: 'same-origin', headers })
-      .then(async (response) => {
-        if (response.status === 401) return { authenticated: false };
-        if (!response.ok) throw new Error('Connection unavailable');
-        const data = await response.json();
-        if (typeof data.authenticated !== 'boolean') throw new Error('Invalid session response');
-        return data;
-      });
-    session.then((data) => {
-        if (cancelled) return;
-        if (data.authenticated) {
-          if (typeof data.token === 'string' && data.token) { setAuthToken(data.token); storeSessionToken(data.token); }
-          setAuthState('ready');
-        } else {
-          setAuthToken('');
-          clearSessionToken();
-          setAuthState('login');
-        }
-      })
-      .catch(() => { if (!cancelled) setConnectionError('Unable to connect. Your saved sign-in is kept.'); });
+    restoreRememberedSession(readSessionToken()).then(token => {
+      if (cancelled) return;
+      if (token) {
+        storeSessionToken(token);
+        setAuthToken(token);
+        setAuthState('ready');
+      } else {
+        setAuthToken('');
+        clearSessionToken();
+        setAuthState('login');
+      }
+    }).catch(() => {
+      if (!cancelled) setConnectionError('Unable to connect. Your saved sign-in is kept.');
+    });
     return () => { cancelled = true; };
-  }, [connectionAttempt]);
+  }, [authState, connectionAttempt]);
 
   useEffect(() => {
     if (authState !== 'ready') return;
     let cancelled = false;
+    setConnectionError('');
     setWorkspaceReady(false);
     workspaceLoader.load(authToken).then((data) => {
       if (cancelled) return;
       const nextBoards = Array.isArray(data.boards) ? data.boards : [];
       setUserRole(data.role === 'admin' ? 'admin' : 'viewer');
       setEdit(false); setSelectedId(null); setSection('feed');
-      const nextAssets = Array.isArray(data.media) ? data.media.map((asset) => ({ ...asset, slides: Array.isArray(asset.slides) ? asset.slides : [], url: mediaUrl(asset, authToken) })) : [];
+      const nextAssets = Array.isArray(data.media) ? data.media.map((asset) => ({ ...asset, slides: Array.isArray(asset.slides) ? asset.slides : [], url: mediaUrl(asset) })) : [];
       setBoards(nextBoards);
       setAssets(nextAssets);
       const savedDefault = nextBoards.find(board => !board.archived && board.id === data.defaultBoardId)?.id || nextBoards.find(board => !board.archived)?.id || null;
@@ -1387,17 +1372,11 @@ export default function YsabelWorkspace() {
         setCaptionStore(mergeCaptionStore({}, nextBoards.map((board) => board.id), DEFAULT_CAPTION_CATALOG));
       }
     setWorkspaceReady(true);
-    }).catch((error: unknown) => {
+    }).catch(() => {
       if (!cancelled) {
         setWorkspaceReady(false);
         setLoginEntering(false);
-        if (error instanceof Error && error.message === 'SESSION_EXPIRED') {
-          setAuthToken('');
-          clearSessionToken();
-          setAuthState('login');
-        } else {
-          setConnectionError('Unable to load your workspace. Your saved sign-in is kept.');
-        }
+        setConnectionError('Unable to load your workspace. Your saved sign-in is kept.');
       }
     });
     return () => { cancelled = true; };
@@ -1492,12 +1471,6 @@ export default function YsabelWorkspace() {
         currentPayload.asset = { ...payloadAsset, slides: payloadAsset.slides.filter(id => !removed.has(id)) };
       }
       const response = await authFetch('/contentpreview/api/workspace', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(workspacePayload(currentPayload)) });
-      if (response.status === 401) {
-        setWorkspaceReady(false);
-        setAuthToken('');
-        clearSessionToken();
-        setAuthState('login');
-      }
       if (!response.ok) throw new Error('Save failed');
     });
     persistenceQueue.current = saved;
@@ -1515,9 +1488,10 @@ export default function YsabelWorkspace() {
     try {
       const response = await fetch('/contentpreview/api/auth/login', {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ username: loginUsername, password: loginPassword }),
+        body: JSON.stringify({ username: loginUsername, password: loginPassword, remember: true }),
       });
-      if (!response.ok) { setLoginError('The username or password is incorrect.'); return; }
+      if (response.status === 401) { setLoginError('The username or password is incorrect.'); return; }
+      if (!response.ok) throw new Error('Sign-in unavailable');
       const data = await response.json() as { authenticated?: boolean; token?: string };
       if (data.authenticated !== true || typeof data.token !== 'string' || !data.token) throw new Error('Invalid sign-in response');
       const token = data.token;
@@ -1529,6 +1503,18 @@ export default function YsabelWorkspace() {
   };
 
   const logout = async () => {
+    if (logoutInFlight.current) return;
+    logoutInFlight.current = true;
+    setLogoutError('');
+    try {
+      const response = await authFetch('/contentpreview/api/auth/logout', { method: 'POST' });
+      if (!response.ok) throw new Error('Could not sign out.');
+    } catch {
+      setLogoutError('Could not sign out. Please try again.');
+      return;
+    } finally {
+      logoutInFlight.current = false;
+    }
     if (mediaDeletionInFlight.current) await persistenceQueue.current.catch(() => undefined);
     setMediaSelectMode(false); setMediaSelection([]); setMediaDeleteFeedback(null); deletedMediaIds.current.clear();
     setUserRole(null); setEdit(false); setSection('feed'); setSelectedId(null); setPostId(null); setGalleryPreviewId(null); setEmailOpened(false); setErezaOpened(false); setStoriesOpened(false);
@@ -1537,7 +1523,6 @@ export default function YsabelWorkspace() {
     setUploadTasks([]);
     assetSaveTimers.current.forEach((timer) => window.clearTimeout(timer));
     assetSaveTimers.current.clear();
-    await authFetch('/contentpreview/api/auth/logout', { method: 'POST' }).catch(() => undefined);
     setAuthToken('');
     clearSessionToken();
     setLoginPassword(''); setLoginError(''); setLoginFocused(false); setLoginEntering(false); setWorkspaceReady(false); setAuthState('login'); setPresentation(false);
@@ -1921,7 +1906,7 @@ export default function YsabelWorkspace() {
       const saved = await response.json() as Asset;
       if (!uploadRecords.current.has(id)) { URL.revokeObjectURL(preview); return; }
       if (!saved.id || saved.id.startsWith('local-')) throw new Error('The server did not confirm this upload. Please retry.');
-      const normalized = { ...saved, url: mediaUrl({ ...saved, url: '/contentpreview/api/media/' + saved.id }, authToken) };
+      const normalized = { ...saved, url: mediaUrl({ ...saved, url: '/contentpreview/api/media/' + saved.id }) };
       if (record.replacementId) {
         const previous = latestAssets.current.find(item => item.id === record.replacementId);
         if (!previous) throw new Error('The original post is no longer available. Your uploaded cover is safe on the server.');
@@ -2426,6 +2411,7 @@ export default function YsabelWorkspace() {
             <Button variant="outline" size="sm" onClick={() => setPresentation(true)}><Maximize2 />Present</Button>
             </>}
             <Button className="logout-button" variant="ghost" size="icon-sm" aria-label="Log out" title="Log out" onClick={logout}><LogOut /></Button>
+            {logoutError && <span className="publish-error" role="alert">{logoutError}</span>}
           </div>
         </header>
 

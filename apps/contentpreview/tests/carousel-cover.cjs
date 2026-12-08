@@ -47,6 +47,6 @@ for (const count of [1,2,7,21,40]) {
   assert.doesNotMatch(workspace,/replaceTarget/);
   assert.match(workspace,/coverUploadTarget\.current = null/);
   assert.match(workspace,/latestActiveBoardId\.current === record.boardId/);
-  assert.match(workspace,/postAsset && !presentation && <div className="post-edit-cover"/);
+  assert.match(workspace,/postAsset && canEdit && !presentation && <div className="post-edit-cover"/);
   console.log('PASS: 1–40 slides preserved, existing slide promotion, metadata/framing, save order, failures, unchanged publication, board isolation and dedicated cover input.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

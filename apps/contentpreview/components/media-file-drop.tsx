@@ -2,9 +2,9 @@ import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef,
 import { Upload, X } from 'lucide-react';
 import { bindMediaFileDrop, prepareDroppedMedia } from '@/lib/media-file-drop';
 
-export default function MediaFileDrop({ as: Tag = 'section', className, style, onFiles, children }: {
+export default function MediaFileDrop({ as: Tag = 'section', className, style, onFiles, children, disabled = false }: {
   as?: 'section' | 'aside'; className: string; style?: CSSProperties;
-  onFiles: (files: File[]) => void; children: ReactNode;
+  onFiles: (files: File[]) => void; children: ReactNode; disabled?: boolean;
 }) {
   const root = useRef<HTMLElement>(null);
   const receiveFiles = useRef(onFiles);
@@ -12,7 +12,7 @@ export default function MediaFileDrop({ as: Tag = 'section', className, style, o
   const [notice, setNotice] = useState('');
   useLayoutEffect(() => { receiveFiles.current = onFiles; }, [onFiles]);
   useEffect(() => {
-    if (!root.current) return;
+    if (!root.current || disabled) return;
     return bindMediaFileDrop(root.current, setHovering, transfer => {
       const { files, rejected } = prepareDroppedMedia(transfer);
       setNotice(rejected.length
@@ -20,7 +20,7 @@ export default function MediaFileDrop({ as: Tag = 'section', className, style, o
         : !files.length ? 'Drop the photo or video files themselves, not a folder.' : '');
       if (files.length) receiveFiles.current(files);
     });
-  }, []);
+  }, [disabled]);
   return <Tag ref={root} className={`${className} media-file-drop${hovering ? ' is-file-over' : ''}`} style={style}>
     {hovering && <div className="media-file-drop-overlay" role="status"><div><Upload /><strong>Drop to add media</strong><span>Photos & videos · Multiple files welcome</span></div></div>}
     {children}

@@ -3,7 +3,7 @@
 import {
   Archive, ArrowLeftRight, CalendarDays, CalendarHeart, Check, ChevronDown, ChevronLeft, ChevronRight,
   Compass, Copy, Download, Expand, Grid3X3, Heart, Home, Images, Maximize2, Menu,
-  MessageCircle, Mail,
+  MessageCircle, Mail, CirclePlay,
   LockKeyhole, LogOut, Monitor, MoreHorizontal, Move, NotebookPen, Pause, Play, Plus, Redo2,
   RotateCcw, Search, Send, Settings, SlidersHorizontal, Smartphone, Sparkles, Trash2, Undo2,
   Upload, UserRound, Video, Volume2, VolumeX, X,
@@ -54,16 +54,18 @@ import { FEED_SIZE, emptyFeed, readStoredFeed, readStoredFeedRows, workspacePayl
 const loadOccasions = () => import('@/components/occasions-calendar');
 const loadEmail = () => import('@/components/email-marketing');
 const loadEreza = () => import('@/components/ereza-planning');
+const loadStories = () => import('@/components/instagram-stories');
+const InstagramStories = lazy(loadStories);
 const OccasionsCalendar = lazy(loadOccasions);
 const EmailMarketing = lazy(loadEmail);
 const ErezaPlanning = lazy(loadEreza);
 const preloadSection = (section: string) => {
-  const load = section === 'occasions' ? loadOccasions : section === 'email' ? loadEmail : section === 'ereza' ? loadEreza : null;
+  const load = section === 'stories' ? loadStories : section === 'occasions' ? loadOccasions : section === 'email' ? loadEmail : section === 'ereza' ? loadEreza : null;
   if (load) void load().catch(() => undefined);
 };
 
 type ViewMode = 'mobile' | 'desktop' | 'grid';
-type Section = 'feed' | 'media' | 'occasions' | 'notes' | 'captions' | 'email' | 'ereza' | 'archive' | 'settings';
+type Section = 'feed' | 'stories' | 'media' | 'occasions' | 'notes' | 'captions' | 'email' | 'ereza' | 'archive' | 'settings';
 type RearrangeMode = 'swap' | 'insert';
 type DragSource = { type: 'grid' | 'library'; index?: number; id?: string };
 
@@ -83,6 +85,7 @@ type CaptionPool = { available: string[]; used: string[] };
 type CaptionCatalog = Record<string, string>;
 type CommunityCaptionStore = Record<string, CaptionPool>;
 type WorkspaceData = {
+  role?: 'admin' | 'viewer'; username?: string;
   defaultBoardId?: string | null;
   boards: Board[];
   media: (Asset & { publicPath?: string })[];
@@ -613,9 +616,9 @@ function BrandAvatar({ size = 'md' }: { size?: 'sm' | 'md' | 'lg' | 'xl' }) {
   return <span className={'brand-avatar brand-avatar--' + size}><img src="/contentpreview-app/ysabel-instagram-profile.jpg" alt="Ysabel Society official Instagram profile" /></span>;
 }
 
-export function WorkspaceNavigation({ section, onNavigate }: { section: Section; onNavigate: (section: Section) => void }) {
+export function WorkspaceNavigation({ section, onNavigate, viewer = false }: { section: Section; onNavigate: (section: Section) => void; viewer?: boolean }) {
   const navItems: { label: string; value: Section; icon: typeof Grid3X3 }[] = [
-    { label: 'Instagram Grid', value: 'feed', icon: Grid3X3 }, { label: 'Media Library', value: 'media', icon: Images },
+    { label: 'Instagram Grid', value: 'feed', icon: Grid3X3 }, { label: 'Instagram Stories', value: 'stories', icon: CirclePlay }, { label: 'Media Library', value: 'media', icon: Images },
     { label: 'Occasions', value: 'occasions', icon: CalendarHeart }, { label: 'Notes', value: 'notes', icon: NotebookPen },
     { label: 'Community Captions', value: 'captions', icon: MessageCircle },
     { label: 'Email Marketing', value: 'email', icon: Mail },
@@ -625,8 +628,8 @@ export function WorkspaceNavigation({ section, onNavigate }: { section: Section;
 
   return <aside className="rail">
     <div className="rail-brand"><BrandAvatar size="sm" /><span className="rail-brand-name">YSABEL<small>SOCIETY · CONTENT STUDIO</small></span></div>
-    <nav className="rail-nav" aria-label="Workspace navigation">{navItems.map(({ label, value, icon: Icon }) => <button type="button" className={section === value ? 'active' : ''} key={value} onPointerEnter={() => preloadSection(value)} onFocus={() => preloadSection(value)} onClick={() => onNavigate(value)} aria-current={section === value ? 'page' : undefined} aria-label={label} title={label}><Icon /><span className="rail-label">{label}</span></button>)}</nav>
-    <button type="button" className={'rail-settings ' + (section === 'settings' ? 'active' : '')} onClick={() => onNavigate('settings')} aria-current={section === 'settings' ? 'page' : undefined} aria-label="Settings" title="Settings"><Settings /><span className="rail-label">Settings</span></button>
+    <nav className="rail-nav" aria-label="Workspace navigation">{navItems.filter(item => !viewer || item.value === 'feed' || item.value === 'stories').map(({ label, value, icon: Icon }) => <button type="button" className={section === value ? 'active' : ''} key={value} onPointerEnter={() => preloadSection(value)} onFocus={() => preloadSection(value)} onClick={() => onNavigate(value)} aria-current={section === value ? 'page' : undefined} aria-label={label} title={label}><Icon /><span className="rail-label">{label}</span></button>)}</nav>
+    {!viewer && <button type="button" className={'rail-settings ' + (section === 'settings' ? 'active' : '')} onClick={() => onNavigate('settings')} aria-current={section === 'settings' ? 'page' : undefined} aria-label="Settings" title="Settings"><Settings /><span className="rail-label">Settings</span></button>}
   </aside>;
 }
 
@@ -839,6 +842,7 @@ function highlightDrop(node: Element | null) {
 }
 
 type FeedGridProps = {
+  viewer?: boolean;
   positions: (string | null)[]; assets: Asset[]; edit: boolean; scale?: 'phone' | 'desktop' | 'large' | 'mini';
   grayscale?: boolean; colorRhythm?: boolean; similarity?: boolean; exchangeFirst: number | null;
   dropTarget?: number | null;
@@ -849,7 +853,7 @@ type FeedGridProps = {
 };
 
 export function FeedGrid({
-  positions, assets, edit, scale = 'phone', grayscale, colorRhythm, similarity, exchangeFirst,
+  positions, assets, edit, viewer = false, scale = 'phone', grayscale, colorRhythm, similarity, exchangeFirst,
   dropTarget, onTile, onDragStart, onDragEnd, onPointerStart, onDrop, onDelete, onCrop,
 }: FeedGridProps) {
   const byId = useMemo(() => new Map(assets.map((asset) => [asset.id, asset])), [assets]);
@@ -939,7 +943,7 @@ export function FeedGrid({
           <div className={'feed-tile-wrap' + (dropTarget === index ? ' is-drop-target' : '')} key={index} data-feed-index={index}>
             <div
               className={'feed-tile ' + (asset ? 'feed-tile--filled' : 'feed-tile--empty') + (edit && asset ? (framing ? ' is-crop-editable' : swiping ? ' is-carousel-interactive' : ' is-post-draggable') : '') + (exchangeFirst === index ? ' is-exchange-selected' : '')}
-              role="button" tabIndex={0}
+              role={!asset && viewer ? 'img' : 'button'} tabIndex={!asset && viewer ? -1 : 0}
               onKeyDown={event => { if (event.target !== event.currentTarget || framing) return; if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onTile(index, asset); } }}
               onDragStart={(event) => { if (edit) event.preventDefault(); }}
               onPointerDown={(event) => {
@@ -958,9 +962,9 @@ export function FeedGrid({
               onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) clearDropHighlight(); }}
               onDrop={(event) => { event.preventDefault(); clearDropHighlight(); if (edit) onDrop(index); }}
               onClick={() => { if (framing) return; if (suppressTileClick.current === index) { suppressTileClick.current = null; return; } onTile(index, asset); }}
-              aria-label={asset ? 'Open position ' + (index + 1) + ': ' + asset.name : 'Add media to position ' + (index + 1)}
+              aria-label={asset ? 'Open position ' + (index + 1) + ': ' + asset.name : (viewer ? 'Empty position ' : 'Add media to position ') + (index + 1)}
             >
-              {asset ? <CarouselVisual key={asset.id} asset={asset} assets={assets} assetIndex={byId} defer={index >= 6} framing={framing} reordering={edit && !swiping} instanceKey={instanceKey} onActiveSlide={rememberActiveSlide} /> : <span className="empty-add"><Plus /><small>Add media</small></span>}
+              {asset ? <CarouselVisual key={asset.id} asset={asset} assets={assets} assetIndex={byId} defer={index >= 6} framing={framing} reordering={edit && !swiping} instanceKey={instanceKey} onActiveSlide={rememberActiveSlide} /> : !viewer && <span className="empty-add"><Plus /><small>Add media</small></span>}
               {edit && <span className="position-number">{String(index + 1).padStart(2, '0')}</span>}
               {asset && isVideoAsset(asset) && <Video className="video-mark" />}
               {similar && <span className="similarity-note">Similar composition</span>}
@@ -989,7 +993,7 @@ export function FeedGrid({
   );
 }
 
-function ProfileContent({ compact = false }: { compact?: boolean }) {
+function ProfileContent({ compact = false, viewer = false }: { compact?: boolean; viewer?: boolean }) {
   return (
     <section className={compact ? 'profile-block profile-block--compact' : 'profile-block'}>
       <div className="profile-line">
@@ -1005,7 +1009,7 @@ function ProfileContent({ compact = false }: { compact?: boolean }) {
         <p>Reservations: {instagramProfile.reservations}<br />📍 {instagramProfile.location}</p>
         <b className="profile-link">{instagramProfile.website}</b>
       </div>
-      <div className="profile-actions"><button>Edit profile</button><button>Share profile</button><button>+</button></div>
+      <div className="profile-actions"><button>{viewer ? 'Follow' : 'Edit profile'}</button><button>{viewer ? 'Message' : 'Share profile'}</button>{!viewer && <button>+</button>}</div>
     </section>
   );
 }
@@ -1017,7 +1021,7 @@ function MobilePreview(props: FeedGridProps) {
         <div className="instagram-screen">
           <div className="status-bar"><span>9:41</span><span className="island" /><span>5G&nbsp; ◒</span></div>
           <header className="ig-mobile-header"><span className="ig-user">{instagramProfile.username}</span><ChevronDown /><span className="header-spacer" /><MoreHorizontal /></header>
-          <ProfileContent compact />
+          <ProfileContent compact viewer={props.viewer} />
           <nav className="ig-tabs" aria-label="Profile content"><Grid3X3 /><Play /><Images /></nav>
           <FeedGrid {...props} scale="phone" colorRhythm={false} />
         </div>
@@ -1040,7 +1044,7 @@ function DesktopPreview(props: FeedGridProps) {
         <div className="desktop-profile">
           <BrandAvatar size="xl" />
           <div>
-            <div className="desktop-profile-title"><strong>{instagramProfile.username}</strong><button>Edit profile</button><button>View archive</button><MoreHorizontal /></div>
+            <div className="desktop-profile-title"><strong>{instagramProfile.username}</strong><button>{props.viewer ? 'Follow' : 'Edit profile'}</button><button>{props.viewer ? 'Message' : 'View archive'}</button><MoreHorizontal /></div>
             <div className="desktop-stats"><span><strong>{instagramProfile.posts}</strong> posts</span><span><strong>{instagramProfile.followers}</strong> followers</span><span><strong>{instagramProfile.following}</strong> following</span></div>
             <div className="desktop-bio"><strong>{instagramProfile.name}</strong><span>{instagramProfile.category}</span><p>Reservations: {instagramProfile.reservations}<br />📍 {instagramProfile.location}</p><b>{instagramProfile.website}</b></div>
           </div>
@@ -1178,6 +1182,8 @@ export default function YsabelWorkspace() {
   const [connectionError, setConnectionError] = useState('');
   const [connectionAttempt, setConnectionAttempt] = useState(0);
   const [authToken, setAuthToken] = useState('');
+  const [userRole, setUserRole] = useState<'admin' | 'viewer' | null>(null);
+  const canEdit = userRole === 'admin';
   const [workspaceReady, setWorkspaceReady] = useState(false);
   const [loginUsername, setLoginUsername] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
@@ -1199,11 +1205,14 @@ export default function YsabelWorkspace() {
   }, [loginEntering, workspaceReady, authState]);
   const { view, setView, mobile: mobilePreviewOnly } = usePreviewView();
   const [section, setSection] = useState<Section>('feed');
+  const [storiesOpened, setStoriesOpened] = useState(false);
+  useEffect(() => { if (section === 'stories') setStoriesOpened(true); }, [section]);
   const [emailOpened, setEmailOpened] = useState(false);
   const [erezaOpened, setErezaOpened] = useState(false);
   useEffect(() => { if (section === 'ereza') setErezaOpened(true); }, [section]);
   useEffect(() => { if (section === 'email') setEmailOpened(true); }, [section]);
-  const [edit, setEdit] = useState(false);
+  const [editRequested, setEdit] = useState(false);
+  const edit = canEdit && editRequested;
   const [presentation, setPresentation] = useState(false);
   const [artDirection, setArtDirection] = useState(false);
   const [grayscale, setGrayscale] = useState(false);
@@ -1342,6 +1351,8 @@ export default function YsabelWorkspace() {
     workspaceLoader.load(authToken).then((data) => {
       if (cancelled) return;
       const nextBoards = Array.isArray(data.boards) ? data.boards : [];
+      setUserRole(data.role === 'admin' ? 'admin' : 'viewer');
+      setEdit(false); setSelectedId(null); setSection('feed');
       const nextAssets = Array.isArray(data.media) ? data.media.map((asset) => ({ ...asset, slides: Array.isArray(asset.slides) ? asset.slides : [], url: mediaUrl(asset, authToken) })) : [];
       setBoards(nextBoards);
       setAssets(nextAssets);
@@ -1360,6 +1371,7 @@ export default function YsabelWorkspace() {
       } else setFeeds({});
       setNotes(Array.isArray(data.notes) ? data.notes : []);
       setPublications(Array.isArray(data.publications) ? data.publications : []);
+      if (data.role !== 'admin') { setWorkspaceReady(true); return; }
       try {
         const raw = JSON.parse(window.localStorage.getItem(COMMUNITY_CAPTION_STORAGE_KEY) || '{}') as unknown;
         const nextBoardIds = nextBoards.map((board) => board.id);
@@ -1393,10 +1405,10 @@ export default function YsabelWorkspace() {
   useEffect(() => { setSelectedNoteDate(pendingNoteDate.current || 'month'); pendingNoteDate.current = null; }, [activeBoardId]);
 
   useEffect(() => {
-    if (!workspaceReady) return;
+    if (!workspaceReady || !canEdit) return;
     const payload = { pools: captionStore, captions: captionCatalog };
     try { window.localStorage.setItem(COMMUNITY_CAPTION_STORAGE_KEY, JSON.stringify(payload)); } catch { /* localStorage can be restricted in some browser modes. */ }
-  }, [captionStore, captionCatalog, workspaceReady]);
+  }, [captionStore, captionCatalog, workspaceReady, canEdit]);
 
   useEffect(() => {
     setSelectedCaptionIds([]);
@@ -1457,6 +1469,7 @@ export default function YsabelWorkspace() {
   }, [autoPreview, autoPlaying, autoTiming, displayPositions]);
 
   const persist = (payload: Record<string, unknown>) => {
+    if (!canEdit) return Promise.reject(new Error('This account has view-only access.'));
     // Local previews must never become foreign-key references on the server.
     const localReference = (id: unknown) => typeof id === 'string' && id.startsWith('local-');
     const payloadAsset = payload.asset as Asset | undefined;
@@ -1506,6 +1519,7 @@ export default function YsabelWorkspace() {
   };
 
   const logout = async () => {
+    setUserRole(null); setEdit(false); setSection('feed'); setSelectedId(null); setPostId(null); setGalleryPreviewId(null); setEmailOpened(false); setErezaOpened(false); setStoriesOpened(false);
     workspaceLoader.clear();
     uploadRecords.current.clear();
     setUploadTasks([]);
@@ -1735,6 +1749,7 @@ export default function YsabelWorkspace() {
   };
 
   useEffect(() => {
+    if (!canEdit) return;
     const context = document.modelContext;
     if (!context?.registerTool) return;
     const lifecycle = new AbortController();
@@ -1755,7 +1770,7 @@ export default function YsabelWorkspace() {
     ];
     registrations.forEach((item) => void Promise.resolve(item).catch(report));
     return () => lifecycle.abort();
-  }, [activeBoardId, positions, rearrangeMode]);
+  }, [canEdit, activeBoardId, positions, rearrangeMode]);
 
   const onTile = (index: number, asset: Asset | null) => {
     if (!asset) { if (edit) setLibraryDockOpen(true); return; }
@@ -2181,7 +2196,7 @@ export default function YsabelWorkspace() {
   };
 
   const commonGridProps: FeedGridProps = {
-    positions, assets, edit, grayscale, colorRhythm, similarity, exchangeFirst,
+    positions, assets, edit, viewer: !canEdit, grayscale, colorRhythm, similarity, exchangeFirst,
     onTile, onDragStart: startMediaDrag, onDragEnd: endMediaDrag, onPointerStart: beginPointerDrag, onDrop, onDelete: removePosition, onCrop: updateAsset,
   };
 
@@ -2291,10 +2306,10 @@ export default function YsabelWorkspace() {
           <DialogFooter><Button onClick={() => setMonthsOpen(false)}>View feed</Button></DialogFooter>
         </DialogContent>
       </Dialog>
-      <input ref={fileInput} className="sr-file" type="file" multiple accept="image/jpeg,image/png,image/webp,video/*,.mkv,.avi,.wmv,.flv,.mts,.m2ts,.3gp,.3g2,.ogv" onChange={(event) => uploadFiles(event.target.files)} />
+      {canEdit && <><input ref={fileInput} className="sr-file" type="file" multiple accept="image/jpeg,image/png,image/webp,video/*,.mkv,.avi,.wmv,.flv,.mts,.m2ts,.3gp,.3g2,.ogv" onChange={(event) => uploadFiles(event.target.files)} />
       <input ref={carouselInput} className="sr-file" type="file" multiple accept="image/jpeg,image/png,image/webp,video/*,.mkv,.avi,.wmv,.flv,.mts,.m2ts,.3gp,.3g2,.ogv" onChange={(event) => uploadCarouselFiles(event.target.files, selectedId)} />
-      <input ref={coverInput} className="sr-file" type="file" aria-label="Upload a replacement cover" accept="image/jpeg,image/png,image/webp,video/*,.mkv,.avi,.wmv,.flv,.mts,.m2ts,.3gp,.3g2,.ogv" onChange={event => uploadCoverFile(event.target.files)} />
-      <WorkspaceNavigation section={section} onNavigate={setSection} />
+      <input ref={coverInput} className="sr-file" type="file" aria-label="Upload a replacement cover" accept="image/jpeg,image/png,image/webp,video/*,.mkv,.avi,.wmv,.flv,.mts,.m2ts,.3gp,.3g2,.ogv" onChange={event => uploadCoverFile(event.target.files)} /></>}
+      <WorkspaceNavigation section={section} viewer={!canEdit} onNavigate={value => { if (canEdit || value === "feed" || value === "stories") setSection(value); }} />
 
       <section className="workspace">
         <div className="mobile-brand-header" aria-label="Ysabel Society Content Preview">
@@ -2304,12 +2319,12 @@ export default function YsabelWorkspace() {
           <em>Content Preview</em>
         </div>
         <header className="topbar">
-          <DropdownMenu>
+          {section === "stories" ? <div className="board-title"><span className="board-eyebrow">Story direction</span><span className="board-name">Weekly planning</span></div> : <DropdownMenu>
             <DropdownMenuTrigger className="board-title"><span className="board-eyebrow">Content direction</span><span className="board-name">{activeBoard?.name}<ChevronDown /></span></DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="board-menu">
               <DropdownMenuGroup>
               <DropdownMenuLabel>Feed boards</DropdownMenuLabel>
-              <DropdownMenuItem onClick={() => { setMonthYear(calendar.year); setMonthMessage(''); setMonthsOpen(true); }}><CalendarHeart />Choose month · Set default</DropdownMenuItem>
+              {canEdit && <DropdownMenuItem onClick={() => { setMonthYear(calendar.year); setMonthMessage(''); setMonthsOpen(true); }}><CalendarHeart />Choose month · Set default</DropdownMenuItem>}
               <DropdownMenuSeparator />
               {boards.filter((board) => !board.archived).map((board) => <DropdownMenuItem key={board.id} onClick={() => switchBoard(board.id)}>{board.name}{board.id === defaultBoardId && <span className="menu-current">Default</span>}{board.id === activeBoardId && <Check size={14} />}</DropdownMenuItem>)}
               </DropdownMenuGroup>
@@ -2323,20 +2338,22 @@ export default function YsabelWorkspace() {
                 <DropdownMenuItem variant="destructive" onClick={() => setDeleteOpen(true)}><Trash2 />Delete feed</DropdownMenuItem>
               </>}
             </DropdownMenuContent>
-          </DropdownMenu>
+          </DropdownMenu>}
           {section === 'feed' && <Tabs value={view} onValueChange={(value) => setView(value as ViewMode)} className="topbar-center"><TabsList variant="line" className="view-tabs"><TabsTrigger value="mobile"><Smartphone />Mobile</TabsTrigger>{!mobilePreviewOnly && <><TabsTrigger value="desktop"><Monitor />Desktop</TabsTrigger><TabsTrigger value="grid"><Grid3X3 />Grid</TabsTrigger></>}</TabsList></Tabs>}
           <div className="topbar-actions">
+            {section === "feed" && <>
             {edit ? <span className="save-state">{mediaProcessing || `Draft · ${saveState}`}</span> : <span className="published-state" title={activePublication ? `Published ${new Date(activePublication.publishedAt).toLocaleString()}` : 'Published feed'}><Check />Live</span>}
             {edit && <Button variant="ghost" size="icon-sm" aria-label="Undo" disabled={!history.length} onClick={undo}><Undo2 /></Button>}
             {edit && <Button variant="ghost" size="icon-sm" aria-label="Redo" disabled={!future.length} onClick={redo}><Redo2 /></Button>}
             <Button variant="ghost" size="sm" onClick={() => setAutoPreview(true)}><Play />Auto preview</Button>
-            <fieldset className="workspace-mode"><legend className="sr-only">Workspace mode</legend>
+            {canEdit && <fieldset className="workspace-mode"><legend className="sr-only">Workspace mode</legend>
               <button className={!edit ? 'active' : ''} onClick={enterPublishedMode}><Check />Published</button>
               <button className={edit ? 'active' : ''} onClick={enterEditMode}><SlidersHorizontal />Edit</button>
-            </fieldset>
+            </fieldset>}
             {publishError && <span className="publish-error" role="alert">{publishError}</span>}
             {edit && <Button className="publish-button" size="sm" disabled={publishing} onClick={publishBoard}><Upload /><span>{publishing ? 'Publishing…' : 'Publish changes'}</span></Button>}
             <Button variant="outline" size="sm" onClick={() => setPresentation(true)}><Maximize2 />Present</Button>
+            </>}
             <Button className="logout-button" variant="ghost" size="icon-sm" aria-label="Log out" title="Log out" onClick={logout}><LogOut /></Button>
           </div>
         </header>
@@ -2354,9 +2371,11 @@ export default function YsabelWorkspace() {
           </div>
         )}
 
-        {section === 'media' && <MediaFileDrop className="library-page" onFiles={uploadDroppedFiles}><header><div><span className="page-kicker">Independent collection</span><h1>Media Library</h1><p>Drag photos & videos from your computer anywhere here, or use Upload media.</p><p>Originals up to 90 MB · Fast, lightweight previews · Wait for “Uploaded” before placing media.</p></div><div className="library-page-actions">{mediaSelection.length > 0 && <Button variant="destructive" onClick={() => { setMediaDeleteError(''); setMediaDeleteIds(mediaSelection); }}><Trash2 />Delete {mediaSelection.length}</Button>}<Button variant="outline" onClick={() => { setMediaSelectMode((current) => !current); setMediaSelection([]); }}>{mediaSelectMode ? <><X />Cancel selection</> : <><Check />Select media</>}</Button><Button variant="outline" onClick={() => { setSection('feed'); setEdit(true); setLibraryDockOpen(true); }}><Grid3X3 />Open beside feed</Button><Button onClick={() => fileInput.current?.click()}><Upload />Upload media</Button></div></header><Tabs value={libraryFilter} onValueChange={(value) => setLibraryFilter(String(value))}><TabsList variant="line" className="library-tabs">{[['all','All'],['photo','Photography'],['video','Video'],['used','Used'],['unused','Unused'],['archived','Archived']].map(([value,label]) => <TabsTrigger key={value} value={value}>{label}</TabsTrigger>)}</TabsList></Tabs><VirtualMediaGrid key={libraryFilter} items={filteredAssets} renderItem={(asset) => { const selected = mediaSelection.includes(asset.id); return <article key={asset.id} className={selected ? 'selected' : ''}><button className="library-asset-button" draggable={!mediaSelectMode} onDragStart={(event) => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', asset.id); startMediaDrag({ type: 'library', id: asset.id }); }} onDragEnd={endMediaDrag} onClick={() => { if (mediaSelectMode) toggleMediaSelection(asset.id); else setGalleryPreviewId(asset.id); }}><span className="library-thumb"><AssetVisual asset={asset} defer /><UploadBadge id={asset.id} tasks={uploadTasks} />{used.has(asset.id) && <em>Used</em>}{mediaSelectMode && <i className="library-selection-mark">{selected && <Check />}</i>}</span><strong>{asset.name}</strong><small>{asset.format} · {asset.category}</small></button>{!mediaSelectMode && <button className="library-delete-one" type="button" aria-label={'Delete ' + asset.name} title="Delete from server" onClick={() => { setMediaDeleteError(''); setMediaDeleteIds([asset.id]); }}><Trash2 /></button>}</article>; }} /></MediaFileDrop>}
+        {(storiesOpened || section === 'stories') && <div style={{ display: section === 'stories' ? 'block' : 'none', minHeight: 0, flex: 1, overflow: 'auto' }}><SectionLoader><InstagramStories key={authToken} assets={assets} token={authToken} canEdit={canEdit} onUpload={() => fileInput.current?.click()} onFiles={uploadDroppedFiles} /></SectionLoader></div>}
 
-        {section === 'captions' && <section className="captions-page">
+        {canEdit && section === 'media' && <MediaFileDrop className="library-page" onFiles={uploadDroppedFiles}><header><div><span className="page-kicker">Independent collection</span><h1>Media Library</h1><p>Drag photos & videos from your computer anywhere here, or use Upload media.</p><p>Originals up to 90 MB · Fast, lightweight previews · Wait for “Uploaded” before placing media.</p></div><div className="library-page-actions">{mediaSelection.length > 0 && <Button variant="destructive" onClick={() => { setMediaDeleteError(''); setMediaDeleteIds(mediaSelection); }}><Trash2 />Delete {mediaSelection.length}</Button>}<Button variant="outline" onClick={() => { setMediaSelectMode((current) => !current); setMediaSelection([]); }}>{mediaSelectMode ? <><X />Cancel selection</> : <><Check />Select media</>}</Button><Button variant="outline" onClick={() => { setSection('feed'); setEdit(true); setLibraryDockOpen(true); }}><Grid3X3 />Open beside feed</Button><Button onClick={() => fileInput.current?.click()}><Upload />Upload media</Button></div></header><Tabs value={libraryFilter} onValueChange={(value) => setLibraryFilter(String(value))}><TabsList variant="line" className="library-tabs">{[['all','All'],['photo','Photography'],['video','Video'],['used','Used'],['unused','Unused'],['archived','Archived']].map(([value,label]) => <TabsTrigger key={value} value={value}>{label}</TabsTrigger>)}</TabsList></Tabs><VirtualMediaGrid key={libraryFilter} items={filteredAssets} renderItem={(asset) => { const selected = mediaSelection.includes(asset.id); return <article key={asset.id} className={selected ? 'selected' : ''}><button className="library-asset-button" draggable={!mediaSelectMode} onDragStart={(event) => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', asset.id); startMediaDrag({ type: 'library', id: asset.id }); }} onDragEnd={endMediaDrag} onClick={() => { if (mediaSelectMode) toggleMediaSelection(asset.id); else setGalleryPreviewId(asset.id); }}><span className="library-thumb"><AssetVisual asset={asset} defer /><UploadBadge id={asset.id} tasks={uploadTasks} />{used.has(asset.id) && <em>Used</em>}{mediaSelectMode && <i className="library-selection-mark">{selected && <Check />}</i>}</span><strong>{asset.name}</strong><small>{asset.format} · {asset.category}</small></button>{!mediaSelectMode && <button className="library-delete-one" type="button" aria-label={'Delete ' + asset.name} title="Delete from server" onClick={() => { setMediaDeleteError(''); setMediaDeleteIds([asset.id]); }}><Trash2 /></button>}</article>; }} /></MediaFileDrop>}
+
+        {canEdit && section === 'captions' && <section className="captions-page">
           <header><span className="page-kicker">Social direction writing</span><h1>Community Captions</h1><p>Keep one list of reusable caption suggestions and track what has already been used.</p></header>
           <div className="captions-import">
             <div className="captions-import-head">
@@ -2428,11 +2447,11 @@ export default function YsabelWorkspace() {
           </div>
         </section>}
 
-        {section === 'occasions' && <SectionLoader><OccasionsCalendar /></SectionLoader>}
-        {(emailOpened || section === 'email') && <div style={{ display: section === 'email' ? 'flex' : 'none', minHeight: 0, flex: 1 }}><SectionLoader><EmailMarketing assets={assets} request={authFetch} /></SectionLoader></div>}
-        {(erezaOpened || section === 'ereza') && <div style={{ display: section === 'ereza' ? 'grid' : 'none', minHeight: 0 }}><SectionLoader><ErezaPlanning token={authToken} initialMonth={`${calendar.year}-${String(calendar.month + 1).padStart(2, '0')}`} /></SectionLoader></div>}
+        {canEdit && section === 'occasions' && <SectionLoader><OccasionsCalendar /></SectionLoader>}
+        {canEdit && (emailOpened || section === 'email') && <div style={{ display: section === 'email' ? 'flex' : 'none', minHeight: 0, flex: 1 }}><SectionLoader><EmailMarketing assets={assets} request={authFetch} /></SectionLoader></div>}
+        {canEdit && (erezaOpened || section === 'ereza') && <div style={{ display: section === 'ereza' ? 'grid' : 'none', minHeight: 0 }}><SectionLoader><ErezaPlanning token={authToken} initialMonth={`${calendar.year}-${String(calendar.month + 1).padStart(2, '0')}`} /></SectionLoader></div>}
 
-        {section === 'notes' && <section className="notes-page">
+        {canEdit && section === 'notes' && <section className="notes-page">
           <header><span className="page-kicker">Monthly creative record</span><h1>{calendar.label} Notes</h1><p>Notes are private, attached to this feed direction and saved automatically.</p></header>
           <div className="notes-layout">
             <aside className="notes-calendar">
@@ -2467,13 +2486,13 @@ export default function YsabelWorkspace() {
         </section>}
 
 
-        {section === 'archive' && <section className="archive-page"><header><span className="page-kicker">Stored directions</span><h1>Archive</h1><p>Paused feed concepts and media remain recoverable</p></header><div className="archive-list">{boards.filter((board) => board.archived).length ? boards.filter((board) => board.archived).map((board) => <div key={board.id}><Archive /><span><strong>{board.name}</strong><small>Feed board · {FEED_SIZE} positions</small></span><Button variant="outline" size="sm" onClick={() => { setBoards((current) => current.map((item) => item.id === board.id ? { ...item, archived: false } : item)); persist({ action: 'restore-board', boardId: board.id }); }}>Restore</Button></div>) : <div className="archive-empty"><Archive /><p>No archived feed boards.</p></div>}</div></section>}
+        {canEdit && section === 'archive' && <section className="archive-page"><header><span className="page-kicker">Stored directions</span><h1>Archive</h1><p>Paused feed concepts and media remain recoverable</p></header><div className="archive-list">{boards.filter((board) => board.archived).length ? boards.filter((board) => board.archived).map((board) => <div key={board.id}><Archive /><span><strong>{board.name}</strong><small>Feed board · {FEED_SIZE} positions</small></span><Button variant="outline" size="sm" onClick={() => { setBoards((current) => current.map((item) => item.id === board.id ? { ...item, archived: false } : item)); persist({ action: 'restore-board', boardId: board.id }); }}>Restore</Button></div>) : <div className="archive-empty"><Archive /><p>No archived feed boards.</p></div>}</div></section>}
 
-        {section === 'settings' && <section className="settings-page"><header><span className="page-kicker">Profile preview</span><h1>Ysabel Society Identity</h1><p>Profile information imported from the official Instagram account</p></header><div className="settings-content"><div className="identity-preview"><BrandAvatar size="xl" /><div><strong>Official Instagram artwork</strong><span>Current profile image · imported September 2026</span></div></div><label>Instagram username<Input defaultValue={instagramProfile.username} /></label><label>Profile name<Input defaultValue={instagramProfile.name} /></label><label>Biography<Textarea defaultValue={`${instagramProfile.category}\nReservations: ${instagramProfile.reservations}\n📍 ${instagramProfile.location}`} /></label><label>Location<Input defaultValue={instagramProfile.location} /></label><div className="settings-actions"><Button>Save profile details</Button><Button variant="outline" onClick={logout}><LogOut />Log out</Button></div></div></section>}
+        {canEdit && section === 'settings' && <section className="settings-page"><header><span className="page-kicker">Profile preview</span><h1>Ysabel Society Identity</h1><p>Profile information imported from the official Instagram account</p></header><div className="settings-content"><div className="identity-preview"><BrandAvatar size="xl" /><div><strong>Official Instagram artwork</strong><span>Current profile image · imported September 2026</span></div></div><label>Instagram username<Input defaultValue={instagramProfile.username} /></label><label>Profile name<Input defaultValue={instagramProfile.name} /></label><label>Biography<Textarea defaultValue={`${instagramProfile.category}\nReservations: ${instagramProfile.reservations}\n📍 ${instagramProfile.location}`} /></label><label>Location<Input defaultValue={instagramProfile.location} /></label><div className="settings-actions"><Button>Save profile details</Button><Button variant="outline" onClick={logout}><LogOut />Log out</Button></div></div></section>}
       </section>
 
       <UploadStatus tasks={uploadTasks} onRetry={id => { void queueUpload(id); }} onDismiss={() => setUploadTasks(current => current.filter(task => task.phase !== 'uploaded'))} />
-      <Inspector asset={selectedAsset} assets={assets} initialCoverPicker={openCoverForId === selectedId && selectedId !== null} onClose={() => { setSelectedId(null); setOpenCoverForId(null); }} onChange={updateAsset} onChooseCover={chooseLibraryCover} onReplace={() => { if (!selectedAsset) return; coverUploadTarget.current = { id: selectedAsset.id, boardId: activeBoardId }; coverInput.current?.click(); }} onAddSlides={() => carouselInput.current?.click()} onDuplicate={() => { if (!selectedAsset) return; void authFetch(selectedAsset.url).then(async response => { if (!response.ok) throw await mediaRequestError(response, 'Duplicate'); const blob = await response.blob(); await uploadFiles([new File([blob], selectedAsset.fileName, { type: selectedAsset.mimeType })]); }).catch(error => setPublishError(error.message)); }} onRemove={() => { if (!selectedId) return; commitFeed(positions.map((id) => id === selectedId ? null : id)); setSelectedId(null); }} />
+      <Inspector asset={canEdit ? selectedAsset : null} assets={assets} initialCoverPicker={openCoverForId === selectedId && selectedId !== null} onClose={() => { setSelectedId(null); setOpenCoverForId(null); }} onChange={updateAsset} onChooseCover={chooseLibraryCover} onReplace={() => { if (!selectedAsset) return; coverUploadTarget.current = { id: selectedAsset.id, boardId: activeBoardId }; coverInput.current?.click(); }} onAddSlides={() => carouselInput.current?.click()} onDuplicate={() => { if (!selectedAsset) return; void authFetch(selectedAsset.url).then(async response => { if (!response.ok) throw await mediaRequestError(response, 'Duplicate'); const blob = await response.blob(); await uploadFiles([new File([blob], selectedAsset.fileName, { type: selectedAsset.mimeType })]); }).catch(error => setPublishError(error.message)); }} onRemove={() => { if (!selectedId) return; commitFeed(positions.map((id) => id === selectedId ? null : id)); setSelectedId(null); }} />
 
       {(() => {
         const asset = assets.find(item => item.id === galleryPreviewId);
@@ -2485,7 +2504,7 @@ export default function YsabelWorkspace() {
           onClose={() => setGalleryPreviewId(null)} onPrevious={() => next(-1)} onNext={() => next(1)}
           onDetails={() => { setGalleryPreviewId(null); setSelectedId(asset.id); setEdit(true); }} />;
       })()}
-      <Dialog open={Boolean(postAsset)} onOpenChange={(open) => !open && setPostId(null)}><DialogContent className="post-dialog" showCloseButton><DialogHeader className="sr-only"><DialogTitle>Instagram post preview</DialogTitle><DialogDescription>Preview of the selected planned Instagram post.</DialogDescription></DialogHeader>{postAsset && <div className="post-layout"><div className="post-media"><CarouselVisual key={postAsset.id} asset={postAsset} assets={displayAssets} contain /></div><div className="post-copy-panel"><header><BrandAvatar size="sm" /><span><strong>{instagramProfile.username}</strong><small>{instagramProfile.location}</small></span><MoreHorizontal /></header><div className="post-caption"><BrandAvatar size="sm" /><p><strong>{instagramProfile.username}</strong> {postAsset.caption || 'A study in taste, art and rhythm.'}</p></div><div className="post-actions"><span><Heart /><MessageCircle /><Send /></span><Download /></div><strong className="likes">Liked by the Ysabel Society team</strong><small className="post-date">{postAsset.plannedDate ? new Date(postAsset.plannedDate + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric' }) : 'Date not assigned'}</small></div></div>}{postAsset && !presentation && <div className="post-edit-cover"><span>Change only the cover. Keep the rest of your carousel.</span><Button variant="outline" onClick={() => { const id = postAsset.id; setPostId(null); setEdit(true); setSection('feed'); if (positions.includes(id) && byId.has(id)) { setSelectedId(id); setOpenCoverForId(id); } }}>{positions.includes(postAsset.id) ? 'Change cover' : 'Edit current draft'}</Button></div>}</DialogContent></Dialog>
+      <Dialog open={Boolean(postAsset)} onOpenChange={(open) => !open && setPostId(null)}><DialogContent className="post-dialog" showCloseButton><DialogHeader className="sr-only"><DialogTitle>Instagram post preview</DialogTitle><DialogDescription>Preview of the selected planned Instagram post.</DialogDescription></DialogHeader>{postAsset && <div className="post-layout"><div className="post-media"><CarouselVisual key={postAsset.id} asset={postAsset} assets={displayAssets} contain /></div><div className="post-copy-panel"><header><BrandAvatar size="sm" /><span><strong>{instagramProfile.username}</strong><small>{instagramProfile.location}</small></span><MoreHorizontal /></header><div className="post-caption"><BrandAvatar size="sm" /><p><strong>{instagramProfile.username}</strong> {postAsset.caption || 'A study in taste, art and rhythm.'}</p></div><div className="post-actions"><span><Heart /><MessageCircle /><Send /></span><Download /></div><strong className="likes">Liked by the Ysabel Society team</strong><small className="post-date">{postAsset.plannedDate ? new Date(postAsset.plannedDate + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric' }) : 'Date not assigned'}</small></div></div>}{postAsset && canEdit && !presentation && <div className="post-edit-cover"><span>Change only the cover. Keep the rest of your carousel.</span><Button variant="outline" onClick={() => { const id = postAsset.id; setPostId(null); setEdit(true); setSection('feed'); if (positions.includes(id) && byId.has(id)) { setSelectedId(id); setOpenCoverForId(id); } }}>{positions.includes(postAsset.id) ? 'Change cover' : 'Edit current draft'}</Button></div>}</DialogContent></Dialog>
 
       <Dialog open={autoPreview} onOpenChange={setAutoPreview}><DialogContent className="auto-dialog" showCloseButton={false}><DialogHeader className="auto-head"><DialogTitle>Auto Preview</DialogTitle><DialogDescription>Cinematic sequence review · {activeBoard?.name}</DialogDescription></DialogHeader><div className="auto-stage">{(() => { const planned = displayPositions.filter(Boolean) as string[]; const asset = displayById.get(planned[autoIndex % Math.max(1, planned.length)]); return asset ? <CarouselVisual key={asset.id} asset={asset} assets={displayAssets} contain /> : <span>No planned media</span>; })()}</div><div className="auto-controls"><Button variant="ghost" size="icon" onClick={() => { const count = Math.max(1, displayPositions.filter(Boolean).length); setAutoIndex((autoIndex - 1 + count) % count); }}><ChevronLeft /></Button><Button className="auto-play" size="icon-lg" onClick={() => setAutoPlaying(!autoPlaying)}>{autoPlaying ? <Pause /> : <Play fill="currentColor" />}</Button><Button variant="ghost" size="icon" onClick={() => setAutoIndex((autoIndex + 1) % Math.max(1, displayPositions.filter(Boolean).length))}><ChevronRight /></Button><Select value={String(autoTiming)} onValueChange={(value) => setAutoTiming(Number(value))}><SelectTrigger size="sm"><SelectValue /></SelectTrigger><SelectContent>{[2,4,6].map((n) => <SelectItem key={n} value={String(n)}>{n} sec</SelectItem>)}</SelectContent></Select><Button variant="ghost" onClick={() => setAutoPreview(false)}>Close</Button></div></DialogContent></Dialog>
 

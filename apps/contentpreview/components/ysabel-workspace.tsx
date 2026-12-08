@@ -2375,7 +2375,7 @@ export default function YsabelWorkspace() {
           <em>Content Preview</em>
         </div>
         <header className="topbar">
-          {section === "stories" ? <div className="board-title"><span className="board-eyebrow">Story direction</span><span className="board-name">Weekly planning</span></div> : <DropdownMenu>
+          {section === "stories" ? <div className="board-title stories-topbar-title"><span className="board-eyebrow">Story direction</span><span className="board-name">Weekly planning</span></div> : <DropdownMenu>
             <DropdownMenuTrigger className="board-title"><span className="board-eyebrow">Content direction</span><span className="board-name">{activeBoard?.name}<ChevronDown /></span></DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="board-menu">
               <DropdownMenuGroup>
@@ -2501,7 +2501,7 @@ export default function YsabelWorkspace() {
           </div>
         )}
 
-        {(storiesOpened || section === 'stories') && <div style={{ display: section === 'stories' ? 'block' : 'none', minHeight: 0, flex: 1, overflow: 'auto' }}><SectionLoader><InstagramStories key={authToken} assets={assets} token={authToken} canEdit={canEdit} onUpload={() => fileInput.current?.click()} onFiles={uploadDroppedFiles} /></SectionLoader></div>}
+        {(storiesOpened || section === 'stories') && <div style={{ display: section === 'stories' ? 'block' : 'none', minHeight: 0, flex: 1, overflow: 'auto' }}><SectionLoader><InstagramStories key={authToken} assets={assets} token={authToken} canEdit={canEdit} mobile={mobilePreviewOnly} onUpload={() => fileInput.current?.click()} onFiles={uploadDroppedFiles} /></SectionLoader></div>}
 
         {canEdit && section === 'media' && (
           <MediaFileDrop className="library-page" onFiles={uploadDroppedFiles}>

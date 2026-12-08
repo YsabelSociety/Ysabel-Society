@@ -44,12 +44,14 @@ import { saveCoverChange } from '@/lib/carousel-cover';
 import { coverSize, dragCropPosition } from '@/lib/grid-framing';
 import { mediaRequestError, validatePublishMedia, type UploadTask } from '@/lib/media-transfer';
 import { LOGIN_SCENE } from '@/lib/login-scene-config';
-import { loadPreview, ProgressiveImage, useMediaVisibility } from '@/components/media-preview';
+import { loadPreview, MediaThumbnail, ProgressiveImage, useMediaVisibility } from '@/components/media-preview';
 import { bindSlideVideoPlayback, currentGridVideo, pauseOtherPreviewVideos, playVideoWithSound, type SlideVideoPlayback } from '@/lib/slide-video-playback';
 import { usePreviewView } from '@/lib/use-preview-view';
 import { bindFeedPointerDrag } from '@/lib/feed-pointer-drag';
 import { createWorkspaceLoader } from '@/lib/workspace-loader';
 import { restoreRememberedSession } from '@/lib/remembered-session';
+import { storyWeekLoader } from '@/lib/story-week-loader';
+import { weekOf } from '@/lib/stories';
 import { FEED_SIZE, emptyFeed, readStoredFeed, readStoredFeedRows, workspacePayload, writeStoredFeed } from '@/lib/feed-layout';
 
 const loadOccasions = () => import('@/components/occasions-calendar');
@@ -671,6 +673,9 @@ const AssetVisual = memo(function AssetVisual({ asset, contain = false, original
     transformOrigin: asset.cropX + '% ' + asset.cropY + '%',
     transform: 'scale(' + asset.cropZoom / 100 + ')',
   };
+  const thumbnail = mediaVariantUrl(asset.url, 'thumbnail') || asset.url;
+  const display = mediaVariantUrl(asset.url, 'display') || asset.url;
+  const recover = () => thumbnail !== asset.url ? ensureMediaVariants(asset) : Promise.resolve(null);
   if (isVideo) return (
     <span ref={ref} className={'video-visual' + (videoRecovering ? ' is-converting' : '')}>
       {visible && <video
@@ -696,9 +701,9 @@ const AssetVisual = memo(function AssetVisual({ asset, contain = false, original
   );
   return (
     <span ref={ref} className={'asset-visual ' + (isBrand ? 'asset-visual--brand ' : '') + (original ? 'asset-visual--original' : '')}>
-      {visible && <ProgressiveImage key={asset.url} thumbnail={mediaVariantUrl(asset.url, 'thumbnail') || asset.url}
-        display={contain ? mediaVariantUrl(asset.url, 'display') || asset.url : undefined} alt={asset.name} style={style}
-        recover={() => asset.url.startsWith('/contentpreview/api/media/') ? ensureMediaVariants(asset) : Promise.resolve(null)} />}
+      {visible && (contain
+        ? <ProgressiveImage key={asset.url} thumbnail={thumbnail} display={display} alt={asset.name} style={style} recover={recover} />
+        : <MediaThumbnail key={asset.url} thumbnail={thumbnail} fallback={display} alt={asset.name} style={style} recover={async () => (await recover())?.thumbnail || null} />)}
     </span>
   );
 });
@@ -1205,18 +1210,19 @@ export default function YsabelWorkspace() {
   const [loginFocused, setLoginFocused] = useState(false);
   const [loginEntering, setLoginEntering] = useState(false);
   const loginRequestInFlight = useRef(false);
+  const { view, setView, mobile: mobilePreviewOnly } = usePreviewView();
+  const entryDuration = mobilePreviewOnly ? 180 : LOGIN_SCENE.entry.durationMs;
   useEffect(() => {
     if (!loginEntering) return;
     if (authState === 'login') { setLoginEntering(false); return; }
     if (!workspaceReady) return;
     const finish = () => setLoginEntering(false);
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const timer = window.setTimeout(finish, reduced || document.hidden ? 0 : LOGIN_SCENE.entry.durationMs);
+    const timer = window.setTimeout(finish, reduced || document.hidden ? 0 : entryDuration);
     const visibility = () => { if (document.hidden) finish(); };
     document.addEventListener('visibilitychange', visibility);
     return () => { window.clearTimeout(timer); document.removeEventListener('visibilitychange', visibility); };
-  }, [loginEntering, workspaceReady, authState]);
-  const { view, setView, mobile: mobilePreviewOnly } = usePreviewView();
+  }, [loginEntering, workspaceReady, authState, entryDuration]);
   const [section, setSection] = useState<Section>('feed');
   const [storiesOpened, setStoriesOpened] = useState(false);
   useEffect(() => { if (section === 'stories') setStoriesOpened(true); }, [section]);
@@ -1301,14 +1307,15 @@ export default function YsabelWorkspace() {
   const dockResizeFrame = useRef<number | null>(null);
   const positions = feeds[activeBoardId] || emptyFeed();
   const activeBoard = boards.find((board) => board.id === activeBoardId) || boards[0];
-  const selectedAsset = assets.find((asset) => asset.id === selectedId) || null;
   const byId = useMemo(() => new Map(assets.map((asset) => [asset.id, asset])), [assets]);
+  const selectedAsset = selectedId ? byId.get(selectedId) || null : null;
   const activePublication = publications.find((publication) => publication.boardId === activeBoardId);
   const publishedSnapshot = useMemo(() => readPublishedSnapshot(activePublication), [activePublication]);
   const displayPositions = edit ? positions : (publishedSnapshot?.positions || positions);
   const displayAssets = edit ? assets : (publishedSnapshot?.assets || assets);
-  const displayById = useMemo(() => new Map(displayAssets.map((asset) => [asset.id, asset])), [displayAssets]);
-  const postAsset = displayAssets.find((asset) => asset.id === postId) || null;
+  const publishedById = useMemo(() => publishedSnapshot && new Map(publishedSnapshot.assets.map(asset => [asset.id, asset])), [publishedSnapshot]);
+  const displayById = edit ? byId : publishedById || byId;
+  const postAsset = postId ? displayById.get(postId) || null : null;
   const used = useMemo(() => new Set(Object.values(feeds).flat().filter(Boolean)), [feeds]);
   const calendar = useMemo(() => getBoardCalendar(activeBoard?.name), [activeBoard?.name]);
   const activeNotes = useMemo(() => notes.filter((note) => note.boardId === activeBoardId), [notes, activeBoardId]);
@@ -1325,8 +1332,10 @@ export default function YsabelWorkspace() {
     if (authState !== 'checking') return;
     let cancelled = false;
     setConnectionError('');
-    restoreRememberedSession(readSessionToken()).then(token => {
+    const previousToken = readSessionToken();
+    restoreRememberedSession(previousToken, fetch, workspaceLoader.prime).then(token => {
       if (cancelled) return;
+      if (token !== previousToken) workspaceLoader.clear();
       if (token) {
         storeSessionToken(token);
         setAuthToken(token);
@@ -1337,10 +1346,13 @@ export default function YsabelWorkspace() {
         setAuthState('login');
       }
     }).catch(() => {
-      if (!cancelled) setConnectionError('Unable to connect. Your saved sign-in is kept.');
+      if (!cancelled) {
+        workspaceLoader.clear();
+        setConnectionError('Unable to connect. Your saved sign-in is kept.');
+      }
     });
     return () => { cancelled = true; };
-  }, [authState, connectionAttempt]);
+  }, [authState, connectionAttempt, workspaceLoader]);
 
   useEffect(() => {
     if (authState !== 'ready') return;
@@ -1532,6 +1544,7 @@ export default function YsabelWorkspace() {
     setMediaSelectMode(false); setMediaSelection([]); setMediaDeleteFeedback(null); deletedMediaIds.current.clear();
     setUserRole(null); setEdit(false); setSection('feed'); setSelectedId(null); setPostId(null); setGalleryPreviewId(null); setErezaOpened(false); setStoriesOpened(false);
     workspaceLoader.clear();
+    storyWeekLoader.clear();
     uploadRecords.current.clear();
     setUploadTasks([]);
     assetSaveTimers.current.forEach((timer) => window.clearTimeout(timer));
@@ -2316,7 +2329,7 @@ export default function YsabelWorkspace() {
 
   if (authState === 'login' || loginEntering) {
     return (
-      <main className={`login-screen${loginEntering && workspaceReady ? ' is-entering' : ''}`} style={{ '--entry-duration': `${LOGIN_SCENE.entry.durationMs}ms` } as CSSProperties}>
+      <main className={`login-screen${loginEntering && workspaceReady ? ' is-entering' : ''}`} style={{ '--entry-duration': `${entryDuration}ms` } as CSSProperties}>
         <YsabelLoginBackground focused={loginFocused} entering={loginEntering} />
         <form className="login-panel" onSubmit={submitLogin} aria-busy={loginBusy || loginEntering} onFocusCapture={() => setLoginFocused(true)} onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setLoginFocused(false); }}>
           <div className="login-identity"><YsabelLoginLogo /></div>
@@ -2384,7 +2397,11 @@ export default function YsabelWorkspace() {
         <span className="mobile-brand-rule" aria-hidden="true" />
         <em>Content Preview</em>
       </div>
-      <WorkspaceNavigation section={section} viewer={!canEdit} onNavigate={value => { if (canEdit || value === "feed" || value === "stories") setSection(value); }} />
+      <WorkspaceNavigation section={section} viewer={!canEdit} onNavigate={value => {
+        if (!canEdit && value !== 'feed' && value !== 'stories') return;
+        if (value === 'stories' && !storiesOpened) storyWeekLoader.prime(weekOf(), authToken);
+        setSection(value);
+      }} />
 
       <section className="workspace">
         <header className="topbar">

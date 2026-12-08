@@ -47,8 +47,12 @@ export default function GalleryViewer({ name, source, preview, thumbnail, video,
         pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
       }} onPointerUp={event => pointers.current.delete(event.pointerId)} onPointerCancel={event => pointers.current.delete(event.pointerId)} onLostPointerCapture={event => pointers.current.delete(event.pointerId)}>
       {video || <><div className="gallery-viewer-image" style={{ transform: `translate(${pan.x}px,${pan.y}px) scale(${zoom})` }}>
-        {loaded ? <img className="asset-media" src={source} alt={name} draggable={false} decoding="async" style={{ objectFit: 'contain' }} /> : <ProgressiveImage thumbnail={thumbnail || preview} display={preview} alt={name} style={{ objectFit: 'contain' }} recover={noRecovery} />}
-      </div>{originalRequested && !loaded && !failed && <img className="gallery-original-loader" src={source} alt="" decoding="async" onLoad={() => setLoaded(true)} onError={() => setFailed(true)} />}{originalRequested && !loaded && <span className="gallery-load-status" role="status">{failed ? 'Original unavailable — showing preview' : 'Loading full resolution…'}</span>}</>}
+        {!loaded && <ProgressiveImage thumbnail={thumbnail || preview} display={preview} alt={name} style={{ objectFit: 'contain' }} recover={noRecovery} />}
+        {originalRequested && !failed && <img key="original" className="asset-media gallery-original"
+          src={source} alt={loaded ? name : ''} draggable={false} decoding="async"
+          style={{ objectFit: 'contain', visibility: loaded ? 'visible' : 'hidden' }}
+          onLoad={() => setLoaded(true)} onError={() => setFailed(true)} />}
+      </div>{originalRequested && !loaded && <span className="gallery-load-status" role="status">{failed ? 'Original unavailable — showing preview' : 'Loading full resolution…'}</span>}</>}
     </div>
     <footer><button onClick={onPrevious} aria-label="Previous media"><ChevronLeft /></button>{!video && <><button onClick={() => setZoom(value => clamp(value - .25))} aria-label="Zoom out" disabled={zoom === 1}><ZoomOut /></button><span>{Math.round(zoom * 100)}%</span><button onClick={() => setZoom(value => clamp(value + .25))} aria-label="Zoom in" disabled={zoom === 5}><ZoomIn /></button><button onClick={reset} title="Fit image"><RotateCcw /><span>Fit</span></button><button disabled={originalRequested && !failed} onClick={() => { setFailed(false); setOriginalRequested(true); }}>{loaded ? 'Original quality' : 'Load original'}</button></>}<button onClick={onDetails}>Details</button><button onClick={onNext} aria-label="Next media"><ChevronRight /></button></footer>
   </DialogContent></Dialog>;

@@ -31,7 +31,7 @@ export default function YsabelLoginBackground({ focused, entering }: { focused: 
   }, []);
 
   useEffect(() => {
-    if (!posterReady || (reduced && !enabledByUser)) return;
+    if (!posterReady || motionPaused) return;
     let cancelled = false;
     setAvailable(false); setSceneFailed(false);
     const start = async () => {
@@ -42,16 +42,24 @@ export default function YsabelLoginBackground({ focused, entering }: { focused: 
         scene.current = createPaintingScene(host.current, poster.current, () => motion.current, (ready) => { if (!cancelled) { setAvailable(ready); setSceneFailed(!ready); } });
       } catch { if (!cancelled) { setAvailable(false); setSceneFailed(true); } }
     };
-    // Static HTML poster renders first; WebGL is an optional progressive enhancement.
-    void start();
-    document.addEventListener('visibilitychange', start);
-    return () => { cancelled = true; document.removeEventListener('visibilitychange', start); scene.current?.destroy(); scene.current = null; };
-  }, [posterReady, reduced, enabledByUser, retry]);
+    // Give the form and poster time to paint before initializing WebGL on phones.
+    const mobile = window.matchMedia('(max-width: 768px), (pointer: coarse)').matches;
+    const timer = window.setTimeout(start, mobile && !enabledByUser && !retry ? 1000 : 0);
+    const onVisible = () => { if (!document.hidden) void start(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      scene.current?.destroy();
+      scene.current = null;
+    };
+  }, [posterReady, motionPaused, enabledByUser, retry]);
 
   useEffect(() => { scene.current?.sync(); }, [motionPaused, focused, entering]);
   const toggle = () => {
     const next = !motionPaused;
-    if (motionPaused && reduced) setEnabledByUser(true);
+    if (motionPaused) setEnabledByUser(true);
     setPaused(next);
     try { localStorage.setItem('ysabel_login_motion_paused', String(next)); } catch { /* Framed storage may be unavailable. */ }
   };

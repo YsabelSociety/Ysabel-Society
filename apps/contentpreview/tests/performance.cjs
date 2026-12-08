@@ -22,6 +22,17 @@ async function main() {
     return Response.json({ authenticated: true, token: 'restored-device' });
   }), 'restored-device');
   assert.equal(await restoreRememberedSession('', async () => Response.json({ authenticated: false })), null);
+  const device = 'ysb2_' + 'a'.repeat(64);
+  let finishVerification, workspaceStarted = false, ready = false;
+  const restore = restoreRememberedSession(device, () => new Promise(resolve => { finishVerification = resolve; }), async token => {
+    assert.equal(token, device);
+    workspaceStarted = true;
+  }).then(token => { ready = true; return token; });
+  assert.equal(workspaceStarted, true, 'Returning devices start the workspace during verification');
+  assert.equal(ready, false, 'Workspace fetching must never bypass session verification');
+  finishVerification(Response.json({ authenticated: true, token: device }));
+  assert.equal(await restore, device);
+  await restoreRememberedSession(stored, async () => Response.json({ authenticated: false }), () => assert.fail('Legacy tokens must first be upgraded'));
 
   const { createWorkspaceLoader } = read('lib/workspace-loader.ts');
   let requests = 0, status = 200;
@@ -42,6 +53,22 @@ async function main() {
   assert.equal(requests, 6, 'Failed sessions can retry, not stay cached');
   loader.clear(); await loader.load('expired'); assert.equal(requests, 7);
 
+  const { createStoryWeekLoader } = read('lib/story-week-loader.ts', { fetch });
+  const storyRequests = [];
+  const stories = createStoryWeekLoader(async (url, init) => {
+    storyRequests.push([url, init.headers.authorization]);
+    return Response.json({ week: { weekStart: url.split('=')[1] }, weeks: [] });
+  });
+  const week = '2026-12-07';
+  stories.prime(week, 'viewer');
+  stories.prime(week, 'viewer');
+  assert.equal((await stories.load(week, 'viewer')).week.weekStart, week);
+  assert.equal(storyRequests.length, 1, 'Tapping Stories and mounting its screen share a request');
+  await stories.load(week, 'viewer');
+  stories.prime(week, 'admin');
+  await stories.load(week, 'viewer');
+  assert.deepEqual(storyRequests.map(([, authorization]) => authorization), ['Bearer viewer', 'Bearer viewer', 'Bearer admin', 'Bearer viewer']);
+
   const { mediaGridWindow } = read('lib/media-grid-window.ts');
   const base = { count: 3000, width: 1000, minWidth: 150, gap: 13, rowGap: 23, extraHeight: 44, scrollTop: 0, viewportHeight: 700 };
   const first = mediaGridWindow(base);
@@ -59,8 +86,8 @@ async function main() {
   const states = [], effects = [], images = [];
   const React = { useState(initial) { const index = states.length; states.push(typeof initial === 'function' ? initial() : initial); return [states[index], value => { states[index] = typeof value === 'function' ? value(states[index]) : value; }]; }, useRef(value) { return { current: value }; }, useEffect(effect) { effects.push(effect); } };
   class FakeImage { constructor() { images.push(this); } decode() { return Promise.resolve(); } }
-  const { ProgressiveImage } = read('components/media-preview.tsx', {
-    require: name => name === 'react' ? React : { jsx: () => ({}), jsxs: () => ({}), Fragment: 'fragment' },
+  const { MediaThumbnail, ProgressiveImage } = read('components/media-preview.tsx', {
+    require: name => name === 'react' ? React : { jsx: (tag, props) => ({ tag, props }), jsxs: (tag, props) => ({ tag, props }), Fragment: 'fragment' },
     Image: FakeImage, AbortController, window: { setTimeout, clearTimeout }, clearTimeout,
   });
   let repairs = 0;
@@ -75,9 +102,16 @@ async function main() {
   assert.equal(states[0], '/display', 'Late thumbnail must not downgrade the displayed photo');
   assert.equal(repairs, 0, 'Do not fetch huge originals when a usable preview exists');
   cleanup();
+  const thumb = MediaThumbnail({ thumbnail: '/small', fallback: '/medium', alt: 'Test', style: {} }).props.children[0];
+  assert.equal(thumb.tag, 'img');
+  assert.equal(thumb.props.src, '/small', 'Render the thumbnail immediately in its final image element');
+  assert.equal(images.length, 2, 'Do not perform a second thumbnail request through an offscreen image');
+  thumb.props.onError();
+  assert.equal(states[2], '/medium', 'Use the medium preview before requesting a missing original');
 
   const gallery = fs.readFileSync(path.resolve(__dirname, '../components/gallery-viewer.tsx'), 'utf8');
-  assert.match(gallery, /originalRequested && !loaded && !failed/);
+  assert.match(gallery, /originalRequested && !failed && <img key="original"/);
+  assert.match(gallery, /visibility: loaded \? 'visible' : 'hidden'/);
   assert.match(gallery, /if \(zoom > 1\) setOriginalRequested\(true\)/);
   const index = fs.readFileSync(path.resolve(__dirname, '../index.html'), 'utf8');
   assert.doesNotMatch(index, /login-landscape.webp/, 'Signed-in startup must not download the 1.56 MB login painting');

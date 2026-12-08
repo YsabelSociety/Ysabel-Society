@@ -3,16 +3,13 @@ import { ArrowRight, Check, ChevronLeft, ChevronRight, CirclePlay, GripVertical,
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { ProgressiveImage, useMediaVisibility } from '@/components/media-preview';
+import { MediaThumbnail, useMediaVisibility } from '@/components/media-preview';
 import MediaFileDrop from '@/components/media-file-drop';
 import { groupStoriesByDay, moveStory, shortDate, STORY_DAYS, storyDate, storyDayLabel, weekOf, weekTitle, type StoryItem } from '@/lib/stories';
+import { storyWeekLoader, type StoryMediaAsset as Media, type StoryWeek as Week, type StoryWeekSummary as WeekSummary } from '@/lib/story-week-loader';
 import './instagram-stories.css';
 import './story-day-layout.css';
 
-type Media = { id: string; name: string; url: string; mimeType: string; archived?: boolean; publicPath?: string };
-type Snapshot = { items: StoryItem[]; assets: Media[] };
-type Week = { weekStart: string; items: StoryItem[]; published: Snapshot | null; publishedAt: number | null };
-type WeekSummary = { weekStart: string; count: number; publishedAt: number | null };
 const blankWeek = (weekStart: string): Week => ({ weekStart, items: [], published: null, publishedAt: null });
 const video = (asset: Media) => asset.mimeType?.startsWith('video/');
 function source(asset: Media, variant?: string) {
@@ -25,7 +22,8 @@ function StoryMedia({ asset, fit = 'cover', full = false, onReady, onEnded }: { 
     ? <video key={asset.id} style={{ objectFit: fit }} src={source(asset)} poster={source(asset, 'thumbnail')} controls autoPlay playsInline preload="metadata" onEnded={onEnded} onLoadedData={onReady} />
     : <><img src={source(asset, 'thumbnail')} alt={asset.name} loading="lazy" decoding="async" onError={event => { event.currentTarget.style.visibility = 'hidden'; }} /><span className="story-video-mark"><Play size={18} />Video</span></>;
   if (full) return <img src={source(asset, 'display')} alt={asset.name} style={{ objectFit: fit }} onLoad={onReady} onError={event => { const img = event.currentTarget; if (!img.dataset.fallback) { img.dataset.fallback = '1'; img.src = source(asset); } }} />;
-  return <ProgressiveImage thumbnail={source(asset, 'thumbnail')} alt={asset.name} style={{ objectFit: fit }} recover={async () => ({ thumbnail: source(asset, 'display'), display: source(asset, 'display') })} />;
+  const thumbnail = source(asset, 'thumbnail');
+  return <MediaThumbnail key={thumbnail} thumbnail={thumbnail} fallback={source(asset, 'display')} alt={asset.name} style={{ objectFit: fit }} />;
 }
 
 function StoryThumbnail({ asset, fit }: { asset: Media; fit: StoryItem['fit'] }) {
@@ -33,9 +31,9 @@ function StoryThumbnail({ asset, fit }: { asset: Media; fit: StoryItem['fit'] })
   return <span className="story-thumbnail" ref={ref}>{visible && <StoryMedia asset={asset} fit={fit} />}</span>;
 }
 
-function StoryPlayer({ items, assets, start, date, dayName, nextDay, onClose }: {
+function StoryPlayer({ items, assetsById, start, date, dayName, nextDay, onClose }: {
   items: StoryItem[];
-  assets: Media[];
+  assetsById: ReadonlyMap<string, Media>;
   start: number;
   date: string;
   dayName: string;
@@ -48,7 +46,7 @@ function StoryPlayer({ items, assets, start, date, dayName, nextDay, onClose }: 
   const [finished, setFinished] = useState(false);
   const swipe = useRef<number | null>(null);
   const item = items[index];
-  const asset = assets.find(media => media.id === item?.mediaId);
+  const asset = item ? assetsById.get(item.mediaId) : undefined;
   const last = index === items.length - 1;
   const next = () => {
     if (finished) return;
@@ -132,15 +130,15 @@ export default function InstagramStories({ assets, token, canEdit, mobile, onUpl
   const latest = useRef(week); latest.current = week;
   const timer = useRef<number | undefined>(undefined), queue = useRef<Promise<unknown>>(Promise.resolve()), dirty = useRef(false), loadingId = useRef(0), revision = useRef(0);
   const drag = useRef<StoryItem | null>(null);
-  const request = async (path: string, payload?: unknown) => {
-    const response = await fetch('/contentpreview/api/stories' + path, { method: payload ? 'POST' : 'GET', cache: 'no-store', credentials: 'same-origin', headers: { authorization: `Bearer ${token}`, ...(payload ? { 'content-type': 'application/json' } : {}) }, ...(payload ? { body: JSON.stringify(payload) } : {}) });
+  const request = async (payload: unknown) => {
+    const response = await fetch('/contentpreview/api/stories', { method: 'POST', cache: 'no-store', credentials: 'same-origin', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(payload) });
     const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Unable to connect. Please retry.'); return data;
   };
   const save = () => {
     window.clearTimeout(timer.current);
     if (!dirty.current || !canEdit) return queue.current;
     const snapshot = latest.current, version = revision.current;
-    const task = queue.current.catch(() => undefined).then(() => request('', { action: 'save', weekStart: snapshot.weekStart, items: snapshot.items }));
+    const task = queue.current.catch(() => undefined).then(() => request({ action: 'save', weekStart: snapshot.weekStart, items: snapshot.items }));
     queue.current = task;
     void task.then(() => { if (revision.current === version) { dirty.current = false; setSaveState('Saved'); setError(''); } }).catch(reason => { setSaveState('Not saved'); setError(reason.message); });
     return task;
@@ -149,11 +147,11 @@ export default function InstagramStories({ assets, token, canEdit, mobile, onUpl
     const id = ++loadingId.current; setLoading(true); setError('');
     try {
       await save();
-      let data = await request('?week=' + value); if (id !== loadingId.current) return;
+      let data = await storyWeekLoader.load(value, token); if (id !== loadingId.current) return;
       if (choosePublished && !canEdit && !data.week.published && data.weeks.length) {
-        const publishedWeeks = (data.weeks as WeekSummary[]).filter(item => item.publishedAt).map(item => item.weekStart).sort();
+        const publishedWeeks = data.weeks.filter(item => item.publishedAt).map(item => item.weekStart).sort();
         const nearest = publishedWeeks.find(item => item >= value) || publishedWeeks.at(-1);
-        if (nearest) data = await request('?week=' + nearest);
+        if (nearest) data = await storyWeekLoader.load(nearest, token);
         if (id !== loadingId.current) return;
       }
       latest.current = data.week; setWeek(data.week); setWeeks(data.weeks); setSelected(null); setDay(null); setPreview(null); dirty.current = false; setSaveState('Saved'); setEditing(canEdit && !data.week.published);
@@ -173,13 +171,14 @@ export default function InstagramStories({ assets, token, canEdit, mobile, onUpl
   const publish = async () => {
     setBusy(true); setError('');
     try {
-      await save(); const data = await request('', { action: 'publish', weekStart: week.weekStart, items: latest.current.items });
+      await save(); const data = await request({ action: 'publish', weekStart: week.weekStart, items: latest.current.items });
       const next = { ...latest.current, published: data.published, publishedAt: data.publishedAt }; latest.current = next; setWeek(next); setEditing(false); setSelected(null);
       setWeeks(current => [{ weekStart: week.weekStart, count: next.items.length, publishedAt: data.publishedAt }, ...current.filter(item => item.weekStart !== week.weekStart)]);
     } catch (reason) { setError((reason as Error).message); } finally { setBusy(false); }
   };
   const activeItems = editing && canEdit ? week.items : week.published?.items || [];
-  const activeAssets = editing && canEdit ? assets : week.published?.assets || [];
+  const activeAssets = editing && canEdit ? assets : week.published?.assets;
+  const assetsById = useMemo(() => new Map(activeAssets?.map(asset => [asset.id, asset])), [activeAssets]);
   const groups = groupStoriesByDay(activeItems);
   const visibleDays = groups.filter(group => group.items.length > 0 && (day === null || group.day === day));
   const visibleItems = day === null ? activeItems : groups[day].items;
@@ -193,7 +192,11 @@ export default function InstagramStories({ assets, token, canEdit, mobile, onUpl
       storyEditorRef.current.scrollIntoView({ block: 'nearest' });
     }
   }, [mobile, editing, selected, selectedItem?.day]);
-  const library = useMemo(() => assets.filter(asset => !asset.archived && !asset.id.startsWith('local-') && asset.name.toLowerCase().includes(query.toLowerCase())), [assets, query]);
+  const library = useMemo(() => {
+    if (!picker) return [];
+    const search = query.toLowerCase();
+    return assets.filter(asset => !asset.archived && !asset.id.startsWith('local-') && asset.name.toLowerCase().includes(search));
+  }, [assets, query, picker]);
   const pages = Math.max(1, Math.ceil(library.length / 24)), visiblePage = Math.min(page, pages - 1);
   const selectWeek = (value: string) => { if (!busy && !loading) void loadWeek(value); };
   const patch = (change: Partial<StoryItem>) => {
@@ -218,7 +221,7 @@ export default function InstagramStories({ assets, token, canEdit, mobile, onUpl
   };
   const renderCard = (item: StoryItem, items: StoryItem[]) => {
     const index = items.indexOf(item);
-    const asset = activeAssets.find(media => media.id === item.mediaId);
+    const asset = assetsById.get(item.mediaId);
     const label = item.title || 'Story ' + (index + 1);
     return (
       <article
@@ -329,7 +332,7 @@ export default function InstagramStories({ assets, token, canEdit, mobile, onUpl
       <StoryPlayer
         key={week.weekStart + ':' + previewItem.id}
         items={previewGroup.items}
-        assets={activeAssets}
+        assetsById={assetsById}
         start={previewGroup.items.indexOf(previewItem)}
         date={storyDayLabel(week.weekStart, previewGroup.day)}
         dayName={previewGroup.name}

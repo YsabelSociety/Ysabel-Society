@@ -96,6 +96,37 @@ export function loadPreview(source: string, priority = false, signal?: AbortSign
   return current.promise;
 }
 
+export function MediaThumbnail({ thumbnail, fallback, alt, style, recover }: {
+  thumbnail: string; fallback?: string; alt: string; style: CSSProperties;
+  recover?: () => Promise<string | null>;
+}) {
+  const [source, setSource] = useState(thumbnail);
+  const [failed, setFailed] = useState(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  return <>
+    <img className="asset-media" src={source} alt={alt} style={{ ...style, visibility: failed ? 'hidden' : undefined }}
+      draggable={false} decoding="async" onError={() => {
+        if (source === thumbnail && fallback && fallback !== thumbnail) {
+          setSource(fallback);
+          return;
+        }
+        setFailed(true);
+        if (!recover || (source !== thumbnail && source !== fallback)) return;
+        void recover().then(url => {
+          if (mounted.current && url && url !== source) {
+            setSource(url);
+            setFailed(false);
+          }
+        }).catch(() => undefined);
+      }} />
+    {failed && <span className="media-load-error">Preview unavailable</span>}
+  </>;
+}
+
 export function ProgressiveImage({ thumbnail, display, alt, style, recover }: {
   thumbnail: string; display?: string; alt: string; style: CSSProperties;
   recover: () => Promise<{ thumbnail: string; display: string } | null>;

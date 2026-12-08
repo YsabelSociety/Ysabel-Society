@@ -617,13 +617,31 @@ export function WorkspaceNavigation({ section, onNavigate, viewer = false }: { s
     { label: 'Community Captions', value: 'captions', icon: MessageCircle },
     { label: 'Ereza Reels and Stories', value: 'ereza', icon: CalendarDays },
     { label: 'Archive', value: 'archive', icon: Archive },
+    { label: 'Settings', value: 'settings', icon: Settings },
   ];
 
-  return <aside className="rail">
-    <div className="rail-brand"><BrandAvatar size="sm" /><span className="rail-brand-name">YSABEL<small>SOCIETY · CONTENT STUDIO</small></span></div>
-    <nav className="rail-nav" aria-label="Workspace navigation">{navItems.filter(item => !viewer || item.value === 'feed' || item.value === 'stories').map(({ label, value, icon: Icon }) => <button type="button" className={section === value ? 'active' : ''} key={value} onPointerEnter={() => preloadSection(value)} onFocus={() => preloadSection(value)} onClick={() => onNavigate(value)} aria-current={section === value ? 'page' : undefined} aria-label={label} title={label}><Icon /><span className="rail-label">{label}</span></button>)}</nav>
-    {!viewer && <button type="button" className={'rail-settings ' + (section === 'settings' ? 'active' : '')} onClick={() => onNavigate('settings')} aria-current={section === 'settings' ? 'page' : undefined} aria-label="Settings" title="Settings"><Settings /><span className="rail-label">Settings</span></button>}
-  </aside>;
+  return (
+    <aside className={viewer ? 'rail rail--viewer' : 'rail'}>
+      <div className="rail-brand"><BrandAvatar size="sm" /><span className="rail-brand-name">YSABEL<small>SOCIETY · CONTENT STUDIO</small></span></div>
+      <nav className="rail-nav" aria-label="Workspace navigation">
+        {navItems.filter(item => !viewer || item.value === 'feed' || item.value === 'stories').map(({ label, value, icon: Icon }) => (
+          <button
+            type="button"
+            className={[value === 'settings' && 'rail-settings', section === value && 'active'].filter(Boolean).join(' ')}
+            key={value}
+            onPointerEnter={() => preloadSection(value)}
+            onFocus={() => preloadSection(value)}
+            onClick={() => onNavigate(value)}
+            aria-current={section === value ? 'page' : undefined}
+            title={label}
+          >
+            <Icon aria-hidden="true" />
+            <span className="rail-label">{label}</span>
+          </button>
+        ))}
+      </nav>
+    </aside>
+  );
 }
 
 const AssetVisual = memo(function AssetVisual({ asset, contain = false, original = false, defer = false, playback = 'manual' }: { asset: Asset; contain?: boolean; original?: boolean; defer?: boolean; playback?: SlideVideoPlayback }) {
@@ -2360,15 +2378,15 @@ export default function YsabelWorkspace() {
       {canEdit && <><input ref={fileInput} className="sr-file" type="file" multiple accept="image/jpeg,image/png,image/webp,video/*,.mkv,.avi,.wmv,.flv,.mts,.m2ts,.3gp,.3g2,.ogv" onChange={(event) => uploadFiles(event.target.files)} />
       <input ref={carouselInput} className="sr-file" type="file" multiple accept="image/jpeg,image/png,image/webp,video/*,.mkv,.avi,.wmv,.flv,.mts,.m2ts,.3gp,.3g2,.ogv" onChange={(event) => uploadCarouselFiles(event.target.files, selectedId)} />
       <input ref={coverInput} className="sr-file" type="file" aria-label="Upload a replacement cover" accept="image/jpeg,image/png,image/webp,video/*,.mkv,.avi,.wmv,.flv,.mts,.m2ts,.3gp,.3g2,.ogv" onChange={event => uploadCoverFile(event.target.files)} /></>}
+      <div className="mobile-brand-header" aria-label="Ysabel Society Content Preview">
+        <span className="mobile-brand-emblem"><BrandAvatar size="sm" /></span>
+        <span className="mobile-brand-wordmark"><strong>YSABEL</strong><small>SOCIETY</small></span>
+        <span className="mobile-brand-rule" aria-hidden="true" />
+        <em>Content Preview</em>
+      </div>
       <WorkspaceNavigation section={section} viewer={!canEdit} onNavigate={value => { if (canEdit || value === "feed" || value === "stories") setSection(value); }} />
 
       <section className="workspace">
-        <div className="mobile-brand-header" aria-label="Ysabel Society Content Preview">
-          <span className="mobile-brand-emblem"><BrandAvatar size="sm" /></span>
-          <span className="mobile-brand-wordmark"><strong>YSABEL</strong><small>SOCIETY</small></span>
-          <span className="mobile-brand-rule" aria-hidden="true" />
-          <em>Content Preview</em>
-        </div>
         <header className="topbar">
           {section === "stories" ? <div className="board-title stories-topbar-title"><span className="board-eyebrow">Story direction</span><span className="board-name">Weekly planning</span></div> : <DropdownMenu>
             <DropdownMenuTrigger className="board-title"><span className="board-eyebrow">Content direction</span><span className="board-name">{activeBoard?.name}<ChevronDown /></span></DropdownMenuTrigger>

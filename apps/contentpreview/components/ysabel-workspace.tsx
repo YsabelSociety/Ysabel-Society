@@ -3,7 +3,7 @@
 import {
   Archive, ArrowLeftRight, CalendarDays, CalendarHeart, Check, ChevronDown, ChevronLeft, ChevronRight,
   Compass, Copy, Download, Expand, Grid3X3, Heart, Home, Images, Maximize2, Menu,
-  MessageCircle, Mail, CirclePlay,
+  MessageCircle, CirclePlay,
   ListChecks, LockKeyhole, LogOut, Monitor, MoreHorizontal, Move, NotebookPen, Pause, Play, Plus, Redo2,
   RotateCcw, Search, Send, Settings, SlidersHorizontal, Smartphone, Sparkles, Trash2, Undo2,
   Upload, UserRound, Video, Volume2, VolumeX, X,
@@ -53,20 +53,18 @@ import { restoreRememberedSession } from '@/lib/remembered-session';
 import { FEED_SIZE, emptyFeed, readStoredFeed, readStoredFeedRows, workspacePayload, writeStoredFeed } from '@/lib/feed-layout';
 
 const loadOccasions = () => import('@/components/occasions-calendar');
-const loadEmail = () => import('@/components/email-marketing');
 const loadEreza = () => import('@/components/ereza-planning');
 const loadStories = () => import('@/components/instagram-stories');
 const InstagramStories = lazy(loadStories);
 const OccasionsCalendar = lazy(loadOccasions);
-const EmailMarketing = lazy(loadEmail);
 const ErezaPlanning = lazy(loadEreza);
 const preloadSection = (section: string) => {
-  const load = section === 'stories' ? loadStories : section === 'occasions' ? loadOccasions : section === 'email' ? loadEmail : section === 'ereza' ? loadEreza : null;
+  const load = section === 'stories' ? loadStories : section === 'occasions' ? loadOccasions : section === 'ereza' ? loadEreza : null;
   if (load) void load().catch(() => undefined);
 };
 
 type ViewMode = 'mobile' | 'desktop' | 'grid';
-type Section = 'feed' | 'stories' | 'media' | 'occasions' | 'notes' | 'captions' | 'email' | 'ereza' | 'archive' | 'settings';
+type Section = 'feed' | 'stories' | 'media' | 'occasions' | 'notes' | 'captions' | 'ereza' | 'archive' | 'settings';
 type RearrangeMode = 'swap' | 'insert';
 type DragSource = { type: 'grid' | 'library'; index?: number; id?: string };
 
@@ -617,7 +615,6 @@ export function WorkspaceNavigation({ section, onNavigate, viewer = false }: { s
     { label: 'Instagram Grid', value: 'feed', icon: Grid3X3 }, { label: 'Instagram Stories', value: 'stories', icon: CirclePlay }, { label: 'Media Library', value: 'media', icon: Images },
     { label: 'Occasions', value: 'occasions', icon: CalendarHeart }, { label: 'Notes', value: 'notes', icon: NotebookPen },
     { label: 'Community Captions', value: 'captions', icon: MessageCircle },
-    { label: 'Email Marketing', value: 'email', icon: Mail },
     { label: 'Ereza Reels and Stories', value: 'ereza', icon: CalendarDays },
     { label: 'Archive', value: 'archive', icon: Archive },
   ];
@@ -1205,10 +1202,8 @@ export default function YsabelWorkspace() {
   const [section, setSection] = useState<Section>('feed');
   const [storiesOpened, setStoriesOpened] = useState(false);
   useEffect(() => { if (section === 'stories') setStoriesOpened(true); }, [section]);
-  const [emailOpened, setEmailOpened] = useState(false);
   const [erezaOpened, setErezaOpened] = useState(false);
   useEffect(() => { if (section === 'ereza') setErezaOpened(true); }, [section]);
-  useEffect(() => { if (section === 'email') setEmailOpened(true); }, [section]);
   const [editRequested, setEdit] = useState(false);
   const edit = canEdit && editRequested;
   const [presentation, setPresentation] = useState(false);
@@ -1517,7 +1512,7 @@ export default function YsabelWorkspace() {
     }
     if (mediaDeletionInFlight.current) await persistenceQueue.current.catch(() => undefined);
     setMediaSelectMode(false); setMediaSelection([]); setMediaDeleteFeedback(null); deletedMediaIds.current.clear();
-    setUserRole(null); setEdit(false); setSection('feed'); setSelectedId(null); setPostId(null); setGalleryPreviewId(null); setEmailOpened(false); setErezaOpened(false); setStoriesOpened(false);
+    setUserRole(null); setEdit(false); setSection('feed'); setSelectedId(null); setPostId(null); setGalleryPreviewId(null); setErezaOpened(false); setStoriesOpened(false);
     workspaceLoader.clear();
     uploadRecords.current.clear();
     setUploadTasks([]);
@@ -2659,7 +2654,6 @@ export default function YsabelWorkspace() {
         </section>}
 
         {canEdit && section === 'occasions' && <SectionLoader><OccasionsCalendar /></SectionLoader>}
-        {canEdit && (emailOpened || section === 'email') && <div style={{ display: section === 'email' ? 'flex' : 'none', minHeight: 0, flex: 1 }}><SectionLoader><EmailMarketing assets={assets} request={authFetch} /></SectionLoader></div>}
         {canEdit && (erezaOpened || section === 'ereza') && <div style={{ display: section === 'ereza' ? 'grid' : 'none', minHeight: 0 }}><SectionLoader><ErezaPlanning token={authToken} initialMonth={`${calendar.year}-${String(calendar.month + 1).padStart(2, '0')}`} /></SectionLoader></div>}
 
         {canEdit && section === 'notes' && <section className="notes-page">

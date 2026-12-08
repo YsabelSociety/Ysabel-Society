@@ -4,7 +4,7 @@ import {
   Archive, ArrowLeftRight, CalendarDays, CalendarHeart, Check, ChevronDown, ChevronLeft, ChevronRight,
   Compass, Copy, Download, Expand, Grid3X3, Heart, Home, Images, Maximize2, Menu,
   MessageCircle, Mail, CirclePlay,
-  LockKeyhole, LogOut, Monitor, MoreHorizontal, Move, NotebookPen, Pause, Play, Plus, Redo2,
+  ListChecks, LockKeyhole, LogOut, Monitor, MoreHorizontal, Move, NotebookPen, Pause, Play, Plus, Redo2,
   RotateCcw, Search, Send, Settings, SlidersHorizontal, Smartphone, Sparkles, Trash2, Undo2,
   Upload, UserRound, Video, Volume2, VolumeX, X,
 } from 'lucide-react';
@@ -1261,9 +1261,10 @@ export default function YsabelWorkspace() {
   const [libraryFilter, setLibraryFilter] = useState('all');
   const [mediaSelectMode, setMediaSelectMode] = useState(false);
   const [mediaSelection, setMediaSelection] = useState<string[]>([]);
-  const [mediaDeleteIds, setMediaDeleteIds] = useState<string[]>([]);
-  const [mediaDeleteBusy, setMediaDeleteBusy] = useState(false);
-  const [mediaDeleteError, setMediaDeleteError] = useState('');
+  const [mediaDeleteCount, setMediaDeleteCount] = useState(0);
+  const [mediaDeleteFeedback, setMediaDeleteFeedback] = useState<{ message: string; failed: boolean } | null>(null);
+  const mediaDeletionInFlight = useRef<Set<string> | null>(null);
+  const deletedMediaIds = useRef(new Set<string>());
   const [autoPreview, setAutoPreview] = useState(false);
   const [autoPlaying, setAutoPlaying] = useState(false);
   const [autoIndex, setAutoIndex] = useState(0);
@@ -1481,7 +1482,16 @@ export default function YsabelWorkspace() {
     setSaveState('Saving…');
     // Preserve gesture order even if the connection completes requests out of order.
     const saved = persistenceQueue.current.catch(() => undefined).then(async () => {
-      const response = await authFetch('/contentpreview/api/workspace', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(workspacePayload(payload)) });
+      const removed = deletedMediaIds.current;
+      if (payloadAsset && removed.has(payloadAsset.id)) return;
+      const currentPayload = { ...payload };
+      if (Array.isArray(payload.positions)) {
+        currentPayload.positions = payload.positions.map(id => removed.has(id) ? null : id);
+      }
+      if (payloadAsset?.slides) {
+        currentPayload.asset = { ...payloadAsset, slides: payloadAsset.slides.filter(id => !removed.has(id)) };
+      }
+      const response = await authFetch('/contentpreview/api/workspace', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(workspacePayload(currentPayload)) });
       if (response.status === 401) {
         setWorkspaceReady(false);
         setAuthToken('');
@@ -1519,6 +1529,8 @@ export default function YsabelWorkspace() {
   };
 
   const logout = async () => {
+    if (mediaDeletionInFlight.current) await persistenceQueue.current.catch(() => undefined);
+    setMediaSelectMode(false); setMediaSelection([]); setMediaDeleteFeedback(null); deletedMediaIds.current.clear();
     setUserRole(null); setEdit(false); setSection('feed'); setSelectedId(null); setPostId(null); setGalleryPreviewId(null); setEmailOpened(false); setErezaOpened(false); setStoriesOpened(false);
     workspaceLoader.clear();
     uploadRecords.current.clear();
@@ -1866,7 +1878,7 @@ export default function YsabelWorkspace() {
   const uploadQueue = useRef<Promise<void>>(Promise.resolve());
   const runUpload = async (id: string) => {
     const record = uploadRecords.current.get(id);
-    if (!record || activeUploads.current.has(id)) return;
+    if (!record || activeUploads.current.has(id) || mediaDeletionInFlight.current?.has(id)) return;
     activeUploads.current.add(id);
     const phase = (value: UploadTask['phase'], error?: string, assetId?: string) =>
       setUploadTasks(current => current.map(task => task.id === id ? { ...task, phase: value, error, assetId } : task));
@@ -2014,15 +2026,28 @@ export default function YsabelWorkspace() {
     setMediaSelection((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
   };
 
+  const toggleMediaSelectMode = () => {
+    setMediaSelectMode(!mediaSelectMode);
+    setMediaSelection([]);
+    setMediaDeleteFeedback(null);
+  };
+
   const applyDeletedMedia = (ids: string[]) => {
     const removed = new Set(ids);
-    setAssets((current) => current
+    ids.forEach(id => deletedMediaIds.current.add(id));
+    const cleanFeed = (feed: (string | null)[]) => feed.map(id => id && removed.has(id) ? null : id);
+    const cleanAssets = (current: Asset[]) => current
       .filter((asset) => !removed.has(asset.id))
-      .map((asset) => ({ ...asset, slides: (asset.slides || []).filter((id) => !removed.has(id)) })));
-    setFeeds((current) => Object.fromEntries(Object.entries(current).map(([boardId, feed]) => [
-      boardId,
-      feed.map((id) => id && removed.has(id) ? null : id),
-    ])));
+      .map((asset) => asset.slides?.some(id => removed.has(id))
+        ? { ...asset, slides: asset.slides.filter(id => !removed.has(id)) }
+        : asset);
+    const cleanFeeds = (current: typeof feeds) => Object.fromEntries(
+      Object.entries(current).map(([boardId, feed]) => [boardId, cleanFeed(feed)]),
+    );
+    latestAssets.current = cleanAssets(latestAssets.current);
+    latestFeeds.current = cleanFeeds(latestFeeds.current);
+    setAssets(cleanAssets);
+    setFeeds(cleanFeeds);
     setPublications((current) => current.map((publication) => {
       try {
         const snapshot = JSON.parse(publication.snapshot) as { positions?: (string | null)[]; assets?: Asset[] };
@@ -2030,47 +2055,74 @@ export default function YsabelWorkspace() {
           ...publication,
           snapshot: JSON.stringify({
             ...snapshot,
-            positions: (snapshot.positions || []).map((id) => id && removed.has(id) ? null : id),
-            assets: (snapshot.assets || [])
-              .filter((asset) => !removed.has(asset.id))
-              .map((asset) => ({ ...asset, slides: (asset.slides || []).filter((id) => !removed.has(id)) })),
+            positions: cleanFeed(snapshot.positions || []),
+            assets: cleanAssets(snapshot.assets || []),
           }),
         };
       } catch { return publication; }
     }));
-    if (selectedId && removed.has(selectedId)) setSelectedId(null);
-    if (postId && removed.has(postId)) setPostId(null);
+    setSelectedId(current => current && removed.has(current) ? null : current);
+    setPostId(current => current && removed.has(current) ? null : current);
+    setGalleryPreviewId(current => current && removed.has(current) ? null : current);
+    setHistory(current => current.map(cleanFeed));
+    setFuture(current => current.map(cleanFeed));
     setMediaSelection((current) => current.filter((id) => !removed.has(id)));
   };
 
-  const deleteMedia = async () => {
-    if (!mediaDeleteIds.length || mediaDeleteBusy) return;
-    const ids = [...mediaDeleteIds];
-    if (ids.some(id => activeUploads.current.has(id))) { setMediaDeleteError('This file is still uploading. Wait for it to finish before deleting it.'); return; }
-    ids.forEach((id) => { window.clearTimeout(assetSaveTimers.current.get(id)); assetSaveTimers.current.delete(id); });
-    const serverIds = ids.filter((id) => !id.startsWith('local-'));
-    const previous = { assets, feeds, publications, mediaSelection, selectedId, postId };
-    setMediaDeleteBusy(true); setMediaDeleteError('');
-    applyDeletedMedia(ids);
-    try {
-      await persistenceQueue.current.catch(() => undefined);
-      if (serverIds.length) {
-        const response = await authFetch('/contentpreview/api/media', {
-          method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ids: serverIds }),
-        });
-        if (!response.ok) throw new Error('Delete failed');
-      }
-      previous.assets.filter((asset) => ids.includes(asset.id) && asset.url.startsWith('blob:')).forEach((asset) => URL.revokeObjectURL(asset.url));
-      ids.forEach(id => uploadRecords.current.delete(id));
-      setUploadTasks(current => current.filter(task => !ids.includes(task.id) && !ids.includes(task.assetId || '')));
-      setMediaDeleteIds([]);
-      if (ids.length > 1) setMediaSelectMode(false);
-    } catch {
-      setAssets(previous.assets); setFeeds(previous.feeds); setPublications(previous.publications);
-      setMediaSelection(previous.mediaSelection); setSelectedId(previous.selectedId); setPostId(previous.postId);
-      setMediaDeleteError('The media could not be deleted. Please try again.');
+  const deleteMedia = async (requestedIds: string[]) => {
+    if (!canEdit || mediaDeletionInFlight.current || publishing) return;
+    const ids = [...new Set(requestedIds)].filter(id => !deletedMediaIds.current.has(id));
+    if (!ids.length) return;
+    if (ids.some(id => activeUploads.current.has(id))) {
+      setMediaDeleteFeedback({ message: 'Wait for the upload to finish before deleting it.', failed: true });
+      return;
     }
-    finally { setMediaDeleteBusy(false); }
+    mediaDeletionInFlight.current = new Set(ids);
+    setMediaDeleteCount(ids.length);
+    setMediaDeleteFeedback(null);
+    const serverIds = ids.filter((id) => !id.startsWith('local-'));
+    let completed = 0;
+    const finish = (batch: string[]) => {
+      if (!batch.length) return;
+      const removed = new Set(batch);
+      for (const asset of latestAssets.current) {
+        if (removed.has(asset.id) && asset.url.startsWith('blob:')) URL.revokeObjectURL(asset.url);
+      }
+      batch.forEach(id => {
+        uploadRecords.current.delete(id);
+        window.clearTimeout(assetSaveTimers.current.get(id));
+        assetSaveTimers.current.delete(id);
+      });
+      applyDeletedMedia(batch);
+      setUploadTasks(current => current.filter(task => !removed.has(task.id) && !removed.has(task.assetId || '')));
+      completed += batch.length;
+    };
+    const deletion = persistenceQueue.current.catch(() => undefined).then(async () => {
+      finish(ids.filter(id => id.startsWith('local-')));
+      // The endpoint accepts up to 100 IDs. Apply each result as it succeeds
+      // so an interrupted large batch leaves only the remaining files selected.
+      for (let offset = 0; offset < serverIds.length; offset += 100) {
+        const batch = serverIds.slice(offset, offset + 100);
+        const response = await authFetch('/contentpreview/api/media', {
+          method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ids: batch }),
+        });
+        if (response.status === 401 || response.status === 403) throw new Error('Sign in again before retrying.');
+        if (!response.ok) throw new Error('Please try again.');
+        finish(batch);
+      }
+    });
+    persistenceQueue.current = deletion;
+    try {
+      await deletion;
+      setMediaDeleteFeedback({ message: `${completed} ${completed === 1 ? 'file' : 'files'} deleted.`, failed: false });
+    } catch (error) {
+      const result = completed ? `${completed} of ${ids.length} deleted.` : 'Could not delete the media.';
+      const next = error instanceof Error && error.message === 'Sign in again before retrying.' ? error.message : 'Please try again.';
+      setMediaDeleteFeedback({ message: `${result} ${next}`, failed: true });
+    } finally {
+      mediaDeletionInFlight.current = null;
+      setMediaDeleteCount(0);
+    }
   };
 
   const undo = () => {
@@ -2166,7 +2218,7 @@ export default function YsabelWorkspace() {
   const enterEditMode = () => { setEdit(true); };
 
   const publishBoard = async () => {
-    if (!activeBoard || publishing) return;
+    if (!activeBoard || publishing || mediaDeletionInFlight.current) return;
     setPublishing(true); setPublishError('');
     try {
       if ([...uploadRecords.current.values()].some(record => record.boardId === activeBoardId && record.replacementId)) {
@@ -2219,6 +2271,25 @@ export default function YsabelWorkspace() {
     if (libraryFilter === 'archived') return asset.archived;
     return !asset.archived;
   }), [assets, libraryFilter, used]);
+
+  const selectedMediaIds = useMemo(() => new Set(mediaSelection), [mediaSelection]);
+  const allFilteredSelected = filteredAssets.length > 0 && filteredAssets.every(asset => selectedMediaIds.has(asset.id));
+  const mediaDeleteDisabled = mediaDeleteCount > 0 || publishing;
+  const toggleFilteredSelection = () => {
+    const filteredIds = new Set(filteredAssets.map(asset => asset.id));
+    setMediaSelection(current => allFilteredSelected
+      ? current.filter(id => !filteredIds.has(id))
+      : [...new Set([...current, ...filteredIds])]);
+  };
+
+  const mediaDeleteNotice = mediaDeleteFeedback && (
+    <span
+      className={mediaDeleteFeedback.failed ? 'media-delete-error' : 'media-delete-success'}
+      role={mediaDeleteFeedback.failed ? 'alert' : 'status'}
+    >
+      {mediaDeleteFeedback.message}
+    </span>
+  );
 
   const activeCaptionPool = captionStore[activeBoardId] || DEFAULT_CAPTION_POOL;
   const activeCaptionTextById = useMemo(() => {
@@ -2366,14 +2437,168 @@ export default function YsabelWorkspace() {
             </div>
             <div className={'canvas canvas--' + view}>{renderPreview()}</div>
             {edit && <aside className="edit-dock"><SlidersHorizontal /><span>Drag posts directly</span><span className="dock-divider" /><button className={rearrangeMode === 'swap' ? 'active' : ''} onClick={() => setRearrangeMode('swap')}>Swap</button><button className={rearrangeMode === 'insert' ? 'active' : ''} onClick={() => setRearrangeMode('insert')}>Insert</button><span className="dock-divider" /><button className={exchangeMode ? 'active' : ''} onClick={() => { setExchangeMode(!exchangeMode); setExchangeFirst(null); }}><ArrowLeftRight />Exchange</button><button className={libraryDockOpen ? 'active' : ''} onClick={() => setLibraryDockOpen(!libraryDockOpen)}><Images />Library</button></aside>}
-            {edit && libraryDockOpen && <MediaFileDrop as="aside" onFiles={uploadDroppedFiles} className={'library-dock library-dock--' + libraryPreviewMode} style={{ width: libraryDockSize.width, height: libraryDockSize.height }}><header><div><span>Media library</span><small>{filteredAssets.length} assets</small></div><button aria-label="Upload media" title="Upload media" onClick={() => fileInput.current?.click()}><Upload /></button><button aria-label="Close media library" title="Close" onClick={() => setLibraryDockOpen(false)}><X /></button></header><nav aria-label="Filter media">{[['all','All'],['unused','Unused'],['photo','Photo'],['video','Video']].map(([value,label]) => <button key={value} className={libraryFilter === value ? 'active' : ''} onClick={() => setLibraryFilter(value)}>{label}</button>)}</nav><VirtualMediaGrid key={libraryFilter} items={filteredAssets} dock renderItem={(asset) => <article key={asset.id}><button className="library-dock-asset" type="button" draggable title={'Preview ' + asset.name} onClick={() => setGalleryPreviewId(asset.id)} onDragStart={(event) => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', asset.id); startMediaDrag({ type: 'library', id: asset.id }); }} onDragEnd={endMediaDrag}><AssetVisual asset={asset} original={libraryPreviewMode === 'original'} defer /><UploadBadge id={asset.id} tasks={uploadTasks} />{used.has(asset.id) && <i />}</button><button className="library-touch-drag" type="button" aria-label={'Drag ' + asset.name + ' into feed'} onPointerDown={(event) => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); beginPointerDrag({ type: 'library', id: asset.id }, { pointerId: event.pointerId, x: event.clientX, y: event.clientY }); }}><Move /></button><button className="library-dock-delete" type="button" aria-label={'Delete ' + asset.name} title="Delete from server" onPointerDown={(event) => event.stopPropagation()} onClick={() => { setMediaDeleteError(''); setMediaDeleteIds([asset.id]); }}><Trash2 /></button><UploadRetry id={asset.id} tasks={uploadTasks} onRetry={id => { void queueUpload(id); }} /></article>} /><footer><span title="Drop files from your computer here to upload. Drag a thumbnail to place it in the feed.">Drop files to upload · Drag to place</span><button type="button" onClick={toggleLibraryPreview} title="Change thumbnail framing"><Expand />{libraryPreviewMode === 'original' ? 'Original' : '4:5 crop'}</button></footer><button className="library-dock-resize" type="button" aria-label="Resize media library" title="Drag to resize" onPointerDown={beginDockResize}><span /></button></MediaFileDrop>}
+            {edit && libraryDockOpen && (
+              <MediaFileDrop as="aside" onFiles={uploadDroppedFiles} className={'library-dock library-dock--' + libraryPreviewMode} style={{ width: libraryDockSize.width, height: libraryDockSize.height }}>
+                <header>
+                  <div><span>Media library</span><small>{filteredAssets.length} assets</small></div>
+                  <button type="button" aria-label={mediaSelectMode ? 'Cancel selection' : 'Select media'} title={mediaSelectMode ? 'Cancel selection' : 'Select media'} aria-pressed={mediaSelectMode} disabled={mediaDeleteDisabled} onClick={toggleMediaSelectMode}><ListChecks /></button>
+                  <button type="button" aria-label="Upload media" title="Upload media" onClick={() => fileInput.current?.click()}><Upload /></button>
+                  <button type="button" aria-label="Close media library" title="Close" onClick={() => setLibraryDockOpen(false)}><X /></button>
+                </header>
+                <nav aria-label="Filter media">
+                  {[['all', 'All'], ['unused', 'Unused'], ['photo', 'Photo'], ['video', 'Video']].map(([value, label]) => (
+                    <button key={value} className={libraryFilter === value ? 'active' : ''} onClick={() => setLibraryFilter(value)}>{label}</button>
+                  ))}
+                </nav>
+                <VirtualMediaGrid key={libraryFilter} items={filteredAssets} dock renderItem={(asset) => {
+                  const selected = selectedMediaIds.has(asset.id);
+                  return (
+                    <article key={asset.id} className={selected ? 'selected' : ''}>
+                      <button
+                        className="library-dock-asset"
+                        type="button"
+                        draggable={!mediaSelectMode}
+                        aria-label={mediaSelectMode ? 'Select ' + asset.name : 'Preview ' + asset.name}
+                        aria-pressed={mediaSelectMode ? selected : undefined}
+                        disabled={mediaSelectMode && mediaDeleteDisabled}
+                        onClick={() => mediaSelectMode ? toggleMediaSelection(asset.id) : setGalleryPreviewId(asset.id)}
+                        onDragStart={(event) => {
+                          event.dataTransfer.effectAllowed = 'move';
+                          event.dataTransfer.setData('text/plain', asset.id);
+                          startMediaDrag({ type: 'library', id: asset.id });
+                        }}
+                        onDragEnd={endMediaDrag}
+                      >
+                        <AssetVisual asset={asset} original={libraryPreviewMode === 'original'} defer />
+                        <UploadBadge id={asset.id} tasks={uploadTasks} />
+                        {used.has(asset.id) && <i />}
+                        {mediaSelectMode && <span className="library-selection-mark" aria-hidden="true">{selected && <Check />}</span>}
+                      </button>
+                      {!mediaSelectMode && (
+                        <>
+                          <button className="library-touch-drag" type="button" aria-label={'Drag ' + asset.name + ' into feed'} onPointerDown={(event) => {
+                            event.preventDefault();
+                            event.currentTarget.setPointerCapture(event.pointerId);
+                            beginPointerDrag({ type: 'library', id: asset.id }, { pointerId: event.pointerId, x: event.clientX, y: event.clientY });
+                          }}><Move /></button>
+                          <button className="library-dock-delete" type="button" aria-label={'Delete ' + asset.name} title="Permanently delete file" disabled={mediaDeleteDisabled} onClick={() => void deleteMedia([asset.id])}><Trash2 /></button>
+                          <UploadRetry id={asset.id} tasks={uploadTasks} onRetry={id => { void queueUpload(id); }} />
+                        </>
+                      )}
+                    </article>
+                  );
+                }} />
+                <footer>
+                  {mediaSelectMode ? (
+                    <>
+                      <span role="status">{mediaDeleteCount ? 'Deleting…' : mediaSelection.length + ' selected'}</span>
+                      <button type="button" disabled={mediaDeleteDisabled || !filteredAssets.length} onClick={toggleFilteredSelection}>{allFilteredSelected ? 'Deselect all' : 'Select all'}</button>
+                      <button className="library-dock-bulk-delete" type="button" disabled={mediaDeleteDisabled || !mediaSelection.length} onClick={() => void deleteMedia(mediaSelection)}><Trash2 />Delete selected</button>
+                    </>
+                  ) : (
+                    <>
+                      <span title="Drop files from your computer here to upload. Drag a thumbnail to place it in the feed.">Drop files to upload · Drag to place</span>
+                      <button type="button" onClick={toggleLibraryPreview} title="Change thumbnail framing"><Expand />{libraryPreviewMode === 'original' ? 'Original' : '4:5 crop'}</button>
+                    </>
+                  )}
+                </footer>
+                {(mediaDeleteCount > 0 && !mediaSelectMode || mediaDeleteNotice) && (
+                  <div className="library-dock-notice">
+                    {mediaDeleteCount ? <span role="status">Deleting…</span> : mediaDeleteNotice}
+                    {mediaDeleteFeedback && <button type="button" aria-label="Dismiss deletion message" onClick={() => setMediaDeleteFeedback(null)}><X /></button>}
+                  </div>
+                )}
+                <button className="library-dock-resize" type="button" aria-label="Resize media library" title="Drag to resize" onPointerDown={beginDockResize}><span /></button>
+              </MediaFileDrop>
+            )}
             {artDirection && <aside className="art-panel"><div className="art-panel-head"><div><span>Art direction</span><small>Visual continuity</small></div><button onClick={() => setArtDirection(false)}><X /></button></div><label><span><strong>Grayscale preview</strong><small>Read tonal balance</small></span><Switch checked={grayscale} onCheckedChange={setGrayscale} /></label><label><span><strong>Color rhythm</strong><small>Show dominant palettes</small></span><Switch checked={colorRhythm} onCheckedChange={setColorRhythm} /></label><label><span><strong>Similarity guidance</strong><small>Flag close compositions</small></span><Switch checked={similarity} onCheckedChange={setSimilarity} /></label><div className="direction-metric"><span>Average brightness <strong>42%</strong></span><i><b style={{ width: '42%' }} /></i></div><div className="direction-metric"><span>Visual density <strong>Balanced</strong></span><i><b style={{ width: '61%' }} /></i></div><div className="balance-row"><div><strong>83%</strong><span>Photography</span></div><div><strong>17%</strong><span>Video</span></div></div><div className="rhythm-strip">{['#1d3428','#a46e41','#d8c6a7','#8d1723','#1a1b19','#d8d4ca','#66523d','#1d3428'].map((color) => <i key={color} style={{ background: color }} />)}</div></aside>}
           </div>
         )}
 
         {(storiesOpened || section === 'stories') && <div style={{ display: section === 'stories' ? 'block' : 'none', minHeight: 0, flex: 1, overflow: 'auto' }}><SectionLoader><InstagramStories key={authToken} assets={assets} token={authToken} canEdit={canEdit} onUpload={() => fileInput.current?.click()} onFiles={uploadDroppedFiles} /></SectionLoader></div>}
 
-        {canEdit && section === 'media' && <MediaFileDrop className="library-page" onFiles={uploadDroppedFiles}><header><div><span className="page-kicker">Independent collection</span><h1>Media Library</h1><p>Drag photos & videos from your computer anywhere here, or use Upload media.</p><p>Originals up to 90 MB · Fast, lightweight previews · Wait for “Uploaded” before placing media.</p></div><div className="library-page-actions">{mediaSelection.length > 0 && <Button variant="destructive" onClick={() => { setMediaDeleteError(''); setMediaDeleteIds(mediaSelection); }}><Trash2 />Delete {mediaSelection.length}</Button>}<Button variant="outline" onClick={() => { setMediaSelectMode((current) => !current); setMediaSelection([]); }}>{mediaSelectMode ? <><X />Cancel selection</> : <><Check />Select media</>}</Button><Button variant="outline" onClick={() => { setSection('feed'); setEdit(true); setLibraryDockOpen(true); }}><Grid3X3 />Open beside feed</Button><Button onClick={() => fileInput.current?.click()}><Upload />Upload media</Button></div></header><Tabs value={libraryFilter} onValueChange={(value) => setLibraryFilter(String(value))}><TabsList variant="line" className="library-tabs">{[['all','All'],['photo','Photography'],['video','Video'],['used','Used'],['unused','Unused'],['archived','Archived']].map(([value,label]) => <TabsTrigger key={value} value={value}>{label}</TabsTrigger>)}</TabsList></Tabs><VirtualMediaGrid key={libraryFilter} items={filteredAssets} renderItem={(asset) => { const selected = mediaSelection.includes(asset.id); return <article key={asset.id} className={selected ? 'selected' : ''}><button className="library-asset-button" draggable={!mediaSelectMode} onDragStart={(event) => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', asset.id); startMediaDrag({ type: 'library', id: asset.id }); }} onDragEnd={endMediaDrag} onClick={() => { if (mediaSelectMode) toggleMediaSelection(asset.id); else setGalleryPreviewId(asset.id); }}><span className="library-thumb"><AssetVisual asset={asset} defer /><UploadBadge id={asset.id} tasks={uploadTasks} />{used.has(asset.id) && <em>Used</em>}{mediaSelectMode && <i className="library-selection-mark">{selected && <Check />}</i>}</span><strong>{asset.name}</strong><small>{asset.format} · {asset.category}</small></button>{!mediaSelectMode && <button className="library-delete-one" type="button" aria-label={'Delete ' + asset.name} title="Delete from server" onClick={() => { setMediaDeleteError(''); setMediaDeleteIds([asset.id]); }}><Trash2 /></button>}</article>; }} /></MediaFileDrop>}
+        {canEdit && section === 'media' && (
+          <MediaFileDrop className="library-page" onFiles={uploadDroppedFiles}>
+            <header>
+              <div>
+                <span className="page-kicker">Independent collection</span>
+                <h1>Media Library</h1>
+                <p>Drag photos & videos from your computer anywhere here, or use Upload media.</p>
+                <p>Originals up to 90 MB · Fast, lightweight previews · Wait for “Uploaded” before placing media.</p>
+              </div>
+              <div className="library-page-actions">
+                <Button variant="outline" aria-pressed={mediaSelectMode} disabled={mediaDeleteDisabled} onClick={toggleMediaSelectMode}>
+                  {mediaSelectMode ? <><X />Cancel selection</> : <><ListChecks />Select media</>}
+                </Button>
+                <Button variant="outline" onClick={() => { setSection('feed'); setEdit(true); setLibraryDockOpen(true); }}><Grid3X3 />Open beside feed</Button>
+                <Button onClick={() => fileInput.current?.click()}><Upload />Upload media</Button>
+              </div>
+            </header>
+            <Tabs value={libraryFilter} onValueChange={(value) => setLibraryFilter(String(value))}>
+              <TabsList variant="line" className="library-tabs">
+                {[['all', 'All'], ['photo', 'Photography'], ['video', 'Video'], ['used', 'Used'], ['unused', 'Unused'], ['archived', 'Archived']].map(([value, label]) => (
+                  <TabsTrigger key={value} value={value}>{label}</TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+            {(mediaSelectMode || mediaDeleteCount > 0 || mediaDeleteFeedback) && (
+              <div className="library-selection-bar">
+                <div className="library-selection-summary">
+                  {mediaDeleteCount > 0 && <span role="status">Deleting {mediaDeleteCount}…</span>}
+                  {mediaSelectMode && !mediaDeleteCount && <span role="status">{mediaSelection.length} selected</span>}
+                  {mediaDeleteNotice}
+                </div>
+                <div className="library-selection-actions">
+                  {mediaSelectMode && (
+                    <>
+                      <Button size="sm" variant="outline" disabled={mediaDeleteDisabled || !filteredAssets.length} onClick={toggleFilteredSelection}>
+                        {allFilteredSelected ? 'Deselect all in view' : 'Select all in view'}
+                      </Button>
+                      <Button size="sm" variant="destructive" disabled={mediaDeleteDisabled || !mediaSelection.length} onClick={() => void deleteMedia(mediaSelection)}>
+                        <Trash2 />Delete selected{mediaSelection.length > 0 ? ' (' + mediaSelection.length + ')' : ''}
+                      </Button>
+                    </>
+                  )}
+                  {mediaDeleteFeedback && <Button size="icon-sm" variant="ghost" aria-label="Dismiss deletion message" onClick={() => setMediaDeleteFeedback(null)}><X /></Button>}
+                </div>
+              </div>
+            )}
+            <VirtualMediaGrid key={libraryFilter} items={filteredAssets} renderItem={(asset) => {
+              const selected = selectedMediaIds.has(asset.id);
+              return (
+                <article key={asset.id} className={selected ? 'selected' : ''}>
+                  <button
+                    className="library-asset-button"
+                    type="button"
+                    draggable={!mediaSelectMode}
+                    aria-label={mediaSelectMode ? 'Select ' + asset.name : 'Preview ' + asset.name}
+                    aria-pressed={mediaSelectMode ? selected : undefined}
+                    disabled={mediaSelectMode && mediaDeleteDisabled}
+                    onDragStart={(event) => {
+                      event.dataTransfer.effectAllowed = 'move';
+                      event.dataTransfer.setData('text/plain', asset.id);
+                      startMediaDrag({ type: 'library', id: asset.id });
+                    }}
+                    onDragEnd={endMediaDrag}
+                    onClick={() => mediaSelectMode ? toggleMediaSelection(asset.id) : setGalleryPreviewId(asset.id)}
+                  >
+                    <span className="library-thumb">
+                      <AssetVisual asset={asset} defer />
+                      <UploadBadge id={asset.id} tasks={uploadTasks} />
+                      {used.has(asset.id) && <em>Used</em>}
+                      {mediaSelectMode && <span className="library-selection-mark" aria-hidden="true">{selected && <Check />}</span>}
+                    </span>
+                    <strong>{asset.name}</strong>
+                    <small>{asset.format} · {asset.category}</small>
+                  </button>
+                  {!mediaSelectMode && (
+                    <button className="library-delete-one" type="button" aria-label={'Delete ' + asset.name} title="Permanently delete file" disabled={mediaDeleteDisabled} onClick={() => void deleteMedia([asset.id])}><Trash2 /></button>
+                  )}
+                </article>
+              );
+            }} />
+          </MediaFileDrop>
+        )}
 
         {canEdit && section === 'captions' && <section className="captions-page">
           <header><span className="page-kicker">Social direction writing</span><h1>Community Captions</h1><p>Keep one list of reusable caption suggestions and track what has already been used.</p></header>
@@ -2511,7 +2736,7 @@ export default function YsabelWorkspace() {
       <Dialog open={newBoardOpen} onOpenChange={setNewBoardOpen}><DialogContent className="small-dialog"><DialogHeader><DialogTitle>New feed direction</DialogTitle><DialogDescription>Create a clean board or duplicate the current arrangement.</DialogDescription></DialogHeader><label className="dialog-label">Board name<Input value={newBoardName} onChange={(e) => setNewBoardName(e.target.value)} /></label><DialogFooter><Button variant="outline" onClick={() => createBoard(false)}>Create empty</Button><Button onClick={() => createBoard(true)}><Copy />Duplicate current</Button></DialogFooter></DialogContent></Dialog>
       <Dialog open={renameOpen} onOpenChange={setRenameOpen}><DialogContent className="small-dialog"><DialogHeader><DialogTitle>Rename feed</DialogTitle><DialogDescription>Update the board name without changing its arrangement.</DialogDescription></DialogHeader><label className="dialog-label">Feed name<Input value={renameValue} onChange={(e) => setRenameValue(e.target.value)} /></label><DialogFooter><Button onClick={renameBoard}>Rename</Button></DialogFooter></DialogContent></Dialog>
       <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Delete this feed?</AlertDialogTitle><AlertDialogDescription>The feed board and its arrangement will be deleted. Media assets remain in the library.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={deleteBoard}>Delete feed</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
-      <AlertDialog open={mediaDeleteIds.length > 0} onOpenChange={(open) => { if (!open && !mediaDeleteBusy) { setMediaDeleteIds([]); setMediaDeleteError(''); } }}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Delete {mediaDeleteIds.length === 1 ? 'this media file' : `${mediaDeleteIds.length} media files`}?</AlertDialogTitle><AlertDialogDescription>The selected media will be permanently removed from the server, all feed positions, and carousel slides. This cannot be undone.</AlertDialogDescription></AlertDialogHeader>{mediaDeleteError && <p className="media-delete-error" role="alert">{mediaDeleteError}</p>}<AlertDialogFooter><AlertDialogCancel disabled={mediaDeleteBusy}>Cancel</AlertDialogCancel><AlertDialogAction variant="destructive" disabled={mediaDeleteBusy} onClick={(event) => { event.preventDefault(); void deleteMedia(); }}>{mediaDeleteBusy ? 'Deleting…' : 'Delete permanently'}</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
+
     </main>
   );
 }

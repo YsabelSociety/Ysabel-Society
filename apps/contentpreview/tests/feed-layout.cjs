@@ -45,7 +45,7 @@ const reader = workspace.slice(workspace.indexOf('function readPublishedSnapshot
 const readSnapshot = vm.runInNewContext(compile(reader) + '\nreadPublishedSnapshot', { readStoredFeed, mediaUrl: asset => asset.url });
 assert.deepEqual(plain(readSnapshot({ snapshot: JSON.stringify({ positions: old, assets: [] }) }).positions), expanded);
 assert.deepEqual(plain(readSnapshot({ snapshot: JSON.stringify(saved) }).positions), full);
-assert.match(workspace, /JSON\.stringify\(workspacePayload\(payload\)\)/, 'Autosave, undo and cover changes use stored order');
+assert.match(workspace, /JSON\.stringify\(workspacePayload\(currentPayload\)\)/, 'Autosave, undo and cover changes use stored order');
 assert.match(workspace, /workspacePayload\(\{ action: 'publish-board'/);
 assert.match(workspace, /readStoredFeedRows\(data.positions\)/, 'Month creation/opening uses the same layout');
 console.log('15-post layout: top row, reloads, sparse storage, publishing and carousel preservation passed.');

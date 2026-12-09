@@ -27,7 +27,9 @@
 .installHelp > img { display: block; border-radius: 14px; margin-bottom: 12px; }
 .installHelp ol { padding-left: 20px; margin: 12px 0; }
 .installHelp li { margin-bottom: 9px; }
-@media (max-width: 700px) {
-  .install { right: 12px; bottom: calc(78px + env(safe-area-inset-bottom)); }
+@media (max-width: 760px), (hover: none) and (pointer: coarse) and (max-width: 1024px) {
+  .install { right: auto; left: 12px; bottom: calc(76px + env(safe-area-inset-bottom)); }
+  .installButton { min-height: 44px; min-width: 44px; padding: 5px; }
+  .installButton > span { display: none; }
   .installHelp { max-height: calc(100dvh - 240px); overflow: auto; font-size: 14px; }
 }

@@ -613,34 +613,58 @@ function BrandAvatar({ size = 'md' }: { size?: 'sm' | 'md' | 'lg' | 'xl' }) {
 }
 
 export function WorkspaceNavigation({ section, onNavigate, viewer = false }: { section: Section; onNavigate: (section: Section) => void; viewer?: boolean }) {
-  const navItems: { label: string; value: Section; icon: typeof Grid3X3 }[] = [
-    { label: 'Instagram Grid', value: 'feed', icon: Grid3X3 }, { label: 'Instagram Stories', value: 'stories', icon: CirclePlay }, { label: 'Media Library', value: 'media', icon: Images },
-    { label: 'Occasions', value: 'occasions', icon: CalendarHeart }, { label: 'Notes', value: 'notes', icon: NotebookPen },
-    { label: 'Community Captions', value: 'captions', icon: MessageCircle },
+  const navItems: { label: string; value: Section; icon: typeof Grid3X3; mobileLabel?: string }[] = [
+    { label: 'Instagram Grid', value: 'feed', icon: Grid3X3, mobileLabel: 'Grid' }, { label: 'Instagram Stories', value: 'stories', icon: CirclePlay, mobileLabel: 'Stories' }, { label: 'Media Library', value: 'media', icon: Images, mobileLabel: 'Library' },
+    { label: 'Occasions', value: 'occasions', icon: CalendarHeart }, { label: 'Notes', value: 'notes', icon: NotebookPen, mobileLabel: 'Notes' },
+    { label: 'Community Captions', value: 'captions', icon: MessageCircle, mobileLabel: 'Captions' },
     { label: 'Ereza Reels and Stories', value: 'ereza', icon: CalendarDays },
     { label: 'Archive', value: 'archive', icon: Archive },
     { label: 'Settings', value: 'settings', icon: Settings },
   ];
+  const moreItems = navItems.filter(item => !item.mobileLabel);
+  const moreActive = moreItems.some(item => item.value === section);
+  const navigate = (value: Section) => {
+    if (value === section) return;
+    preloadSection(value);
+    onNavigate(value);
+  };
 
   return (
     <aside className={viewer ? 'rail rail--viewer' : 'rail'}>
       <div className="rail-brand"><BrandAvatar size="sm" /><span className="rail-brand-name">YSABEL<small>SOCIETY · CONTENT STUDIO</small></span></div>
       <nav className="rail-nav" aria-label="Workspace navigation">
-        {navItems.filter(item => !viewer || item.value === 'feed' || item.value === 'stories').map(({ label, value, icon: Icon }) => (
+        {navItems.filter(item => !viewer || item.value === 'feed' || item.value === 'stories').map(({ label, mobileLabel, value, icon: Icon }) => (
           <button
             type="button"
-            className={[value === 'settings' && 'rail-settings', section === value && 'active'].filter(Boolean).join(' ')}
+            className={['rail-link', !mobileLabel && 'rail-desktop-link', value === 'settings' && 'rail-settings', section === value && 'active'].filter(Boolean).join(' ')}
             key={value}
             onPointerEnter={() => preloadSection(value)}
             onFocus={() => preloadSection(value)}
-            onClick={() => onNavigate(value)}
+            onClick={() => navigate(value)}
             aria-current={section === value ? 'page' : undefined}
+            aria-label={label}
             title={label}
           >
-            <Icon aria-hidden="true" />
+            <span className="rail-icon"><Icon aria-hidden="true" /></span>
             <span className="rail-label">{label}</span>
+            {mobileLabel && <span className="rail-mobile-label">{mobileLabel}</span>}
           </button>
         ))}
+        {!viewer && <div className="rail-more">
+          <DropdownMenu>
+            <DropdownMenuTrigger type="button" className={moreActive ? 'rail-link active' : 'rail-link'} aria-label="More categories" aria-current={moreActive ? 'true' : undefined}>
+              <span className="rail-icon"><MoreHorizontal aria-hidden="true" /></span>
+              <span className="rail-mobile-label">More</span>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent side="top" align="end" sideOffset={12} className="rail-more-menu" aria-label="More categories">
+              {moreItems.map(({ label, value, icon: Icon }) => <DropdownMenuItem key={value}
+                aria-current={section === value ? 'page' : undefined} onPointerEnter={() => preloadSection(value)}
+                onFocus={() => preloadSection(value)} onClick={() => navigate(value)}>
+                <Icon aria-hidden="true" /><span>{label}</span>{section === value && <Check className="rail-more-check" aria-hidden="true" />}
+              </DropdownMenuItem>)}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>}
       </nav>
     </aside>
   );
@@ -1225,9 +1249,7 @@ export default function YsabelWorkspace() {
   }, [loginEntering, workspaceReady, authState, entryDuration]);
   const [section, setSection] = useState<Section>('feed');
   const [storiesOpened, setStoriesOpened] = useState(false);
-  useEffect(() => { if (section === 'stories') setStoriesOpened(true); }, [section]);
   const [erezaOpened, setErezaOpened] = useState(false);
-  useEffect(() => { if (section === 'ereza') setErezaOpened(true); }, [section]);
   const [editRequested, setEdit] = useState(false);
   const edit = canEdit && editRequested;
   const [presentation, setPresentation] = useState(false);
@@ -2399,7 +2421,11 @@ export default function YsabelWorkspace() {
       </div>
       <WorkspaceNavigation section={section} viewer={!canEdit} onNavigate={value => {
         if (!canEdit && value !== 'feed' && value !== 'stories') return;
-        if (value === 'stories' && !storiesOpened) storyWeekLoader.prime(weekOf(), authToken);
+        if (value === 'stories' && !storiesOpened) {
+          storyWeekLoader.prime(weekOf(), authToken);
+          setStoriesOpened(true);
+        }
+        if (value === 'ereza') setErezaOpened(true);
         setSection(value);
       }} />
 

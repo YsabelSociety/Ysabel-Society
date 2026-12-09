@@ -35,7 +35,7 @@ export default function InstallApp() {
       {ios ? <ol><li>Tap the browser’s <b>Share</b> button.</li><li>Choose <b>Add to Home Screen</b>.</li><li>Enable <b>Open as Web App</b> if shown, then tap <b>Add</b>.</li></ol> : <ol><li>Open your browser’s <b>⋮ menu</b>.</li><li>Choose <b>Install app</b> or <b>Add to Home screen</b>.</li><li>Confirm <b>Install</b>. If unavailable, open this page in Chrome or Edge.</li></ol>}
       <button onClick={() => setInstructions(false)}>Close</button>
     </div>}
-    <button className={styles.installButton} aria-expanded={instructions} aria-controls={instructions ? 'install-help' : undefined} onClick={async () => {
+    <button className={styles.installButton} aria-label="Install Ysabel app" aria-expanded={instructions} aria-controls={instructions ? 'install-help' : undefined} onClick={async () => {
       if (!prompt) { setInstructions((value) => !value); return; }
       try { await prompt.prompt(); await prompt.userChoice; } catch { setInstructions(true); }
       setPrompt(null);

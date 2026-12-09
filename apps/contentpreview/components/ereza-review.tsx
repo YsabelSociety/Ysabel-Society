@@ -71,11 +71,11 @@ function ReviewPlayer({ id, title, token, role, startFrame, startReply }: { id: 
       }}><ReviewCover id={id} eager /></button>}
     </div>
     {error && <p className="ereza-review-error" role="alert">{error}</p>}
-    {role !== 'viewer' && (reply ? <PreviewReply token={token} role={role} target={reply} onClose={() => setReply(null)} /> :
+    {reply ? <PreviewReply token={token} role={role} target={reply} onClose={() => setReply(null)} /> :
       <PreviewReplyButton className="ereza-review-reply" label="Reply to this video" onClick={() => {
         const atMs = started ? chatFrame(player.current) : undefined;
         setReply({ kind: 'review', scope: '', id, anchor: atMs === undefined ? undefined : { atMs } });
-      }} />)}
+      }} />}
   </>;
 }
 
@@ -328,7 +328,7 @@ export default function ErezaReview({ token, canUpload, active, today, prepareVi
           <span><CalendarDays />{video.plannedDate ? `${video.format || 'Video'} · Planned ${postingLabel(video.plannedDate)}` : `Uploaded ${date.format(video.uploadedAt)}`}</span>
           <span><Clock3 />Expires {date.format(video.expiresAt)}</span>
         </button>
-        {role !== 'viewer' && <PreviewReplyButton label={'Reply to ' + video.title} onClick={() => { if (video.expiresAt > Date.now()) { setStartFrame(undefined); setStartReply(true); setSelected(video); } }} />}
+        <PreviewReplyButton label={'Reply to ' + video.title} onClick={() => { if (video.expiresAt > Date.now()) { setStartFrame(undefined); setStartReply(true); setSelected(video); } }} />
         {canUpload && <button type="button" className="ereza-review-delete" aria-label={'Delete ' + video.title} title="Delete video" onClick={() => { setDeleteError(''); setDeleteTarget(video); }}><Trash2 size={16} /></button>}
       </article>)}</div>}
     </section>)}

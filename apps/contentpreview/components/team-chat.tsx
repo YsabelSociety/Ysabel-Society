@@ -7,7 +7,7 @@ import { ChatAvatar, ChatProfileEditor, useChatProfiles, type ChatProfiles } fro
 import { calendarToday } from '@/lib/calendar-today';
 import { storyDate } from '@/lib/stories';
 import { prependChatHistory, refreshChatHistory, type ChatPage } from '@/lib/chat-history';
-import { CHAT_ENDPOINT as endpoint, CHAT_NAMES, CONTENT_LABEL, MAX_CHAT_BYTES, MAX_CHAT_FILES, deleteChatMessage, formatChatFrame, isInstagramReply, sendChatText, uploadChatMessage, type ChatAttachment, type ChatContent, type ChatContext, type ChatPeer, type ChatRole, type ContentRef } from '@/lib/team-chat';
+import { CHAT_ENDPOINT as endpoint, CHAT_NAMES, CONTENT_LABEL, MAX_CHAT_BYTES, MAX_CHAT_FILES, deleteChatMessage, formatChatFrame, sendChatText, uploadChatMessage, type ChatAttachment, type ChatContent, type ChatContext, type ChatPeer, type ChatRole, type ContentRef } from '@/lib/team-chat';
 import type { ChatUnread } from '@/lib/use-chat-alerts';
 import './team-chat.css';
 
@@ -87,12 +87,10 @@ function Room({ token, role, peer, today, onOpen, body, setBody, markRead, profi
   const deletedHere = useRef(new Set<number>());
   const deleteTrigger = useRef<HTMLButtonElement>(null);
   const clientId = useRef<string | null>(null);
-  const canReplyTo = (message: Message) => role !== 'viewer' || (peer === 'admin' && isInstagramReply(message.content));
-  const canCompose = role !== 'viewer' || Boolean(reply && canReplyTo(reply));
-  const hasMessage = canCompose && Boolean(body.trim() || files.length);
+  const hasMessage = Boolean(body.trim() || files.length);
 
   function addFiles(incoming: File[]) {
-    if (!incoming.length || sending || !canCompose) return;
+    if (!incoming.length || sending) return;
     const next = [...files, ...incoming];
     if (next.length > MAX_CHAT_FILES || next.reduce((sum, file) => sum + file.size, 0) > MAX_CHAT_BYTES || incoming.some(file => !file.size)) {
       setSendError('Choose up to 6 non-empty files, 40 MB total per message.');
@@ -275,8 +273,8 @@ function Room({ token, role, peer, today, onOpen, body, setBody, markRead, profi
   }
 
   return <section className={`chat-room${dragging ? ' is-dropping' : ''}`} aria-label={`${CHAT_NAMES[peer]} conversation`}
-    onDragEnter={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); dragDepth.current++; if (!sending && canCompose) setDragging(true); } }}
-    onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = sending || !canCompose ? 'none' : 'copy'; } }}
+    onDragEnter={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); dragDepth.current++; if (!sending) setDragging(true); } }}
+    onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = sending ? 'none' : 'copy'; } }}
     onDragLeave={event => { if (event.dataTransfer.types.includes('Files')) { dragDepth.current = Math.max(0, dragDepth.current - 1); if (!dragDepth.current) setDragging(false); } }}
     onDrop={dropFiles}>
     <header className="chat-room-header">
@@ -320,10 +318,10 @@ function Room({ token, role, peer, today, onOpen, body, setBody, markRead, profi
             {Boolean(message.attachments?.length) && <SharedFiles messageId={message.id} files={message.attachments!} />}
             {message.body && <MessageText body={message.body} />}
             <div className="chat-message-actions">
-              {canReplyTo(message) && <button type="button" className="chat-reply" disabled={sending} onClick={() => {
+              <button type="button" className="chat-reply" disabled={sending} onClick={() => {
                 setReply(message); clientId.current = null;
-                requestAnimationFrame(() => input.current?.focus());
-              }}><Reply aria-hidden="true" />Reply</button>}
+                input.current?.focus();
+              }}><Reply aria-hidden="true" />Reply</button>
               {mine && <button type="button" className="chat-reply" aria-label="Delete message for everyone" title="Delete for everyone"
                 onClick={event => { deleteTrigger.current = event.currentTarget; setDeleteError(''); setDeletingId(message.id); }}><Trash2 aria-hidden="true" /></button>}
             </div>
@@ -334,8 +332,7 @@ function Room({ token, role, peer, today, onOpen, body, setBody, markRead, profi
     </div>
     {awayFromLatest && <button type="button" className="chat-latest" onClick={jumpToLatest}><ArrowDown aria-hidden="true" />Latest messages</button>}
     </div>
-    {!canCompose ? <p className="chat-compose chat-reply-guidance">Open an Instagram post or Story to send Arber a private reply.</p> :
-    <form className="chat-compose" onSubmit={send}>
+    <form className="chat-compose" data-private={peer !== 'team'} onSubmit={send}>
       {reply && <div className="chat-compose-context"><span><small>Reply to {reply.sender === role ? 'you' : CHAT_NAMES[reply.sender]}</small><strong>{replyText(reply)}</strong></span><button type="button" disabled={sending} aria-label="Cancel reply" onClick={() => { setReply(null); clientId.current = null; }}><X aria-hidden="true" /></button></div>}
       {files.length > 0 && <ul className="chat-file-queue" aria-label="Files to send">{files.map((file, index) => <li key={index}>
         <FileText aria-hidden="true" /><span><strong>{file.name}</strong><small>{formatFileSize(file.size)}</small></span>
@@ -346,14 +343,14 @@ function Room({ token, role, peer, today, onOpen, body, setBody, markRead, profi
       <div className="chat-input-row">
         <input type="file" ref={chooser} multiple hidden onChange={event => { addFiles(Array.from(event.target.files || [])); event.target.value = ''; }} />
         <Button type="button" variant="outline" size="icon" disabled={sending} aria-label="Attach files" title="Attach files" onClick={() => chooser.current?.click()}><Paperclip aria-hidden="true" /></Button>
-        <textarea ref={input} value={body} aria-label="Write a message" placeholder="Write a message…" rows={1} maxLength={2000} readOnly={sending}
+        <textarea ref={input} value={body} aria-label="Write a message" placeholder="Write a message…" rows={peer === 'team' ? 1 : 3} maxLength={2000} readOnly={sending}
           onPaste={event => { const pasted = Array.from(event.clipboardData.files); if (pasted.length) { event.preventDefault(); addFiles(pasted); } }}
           onKeyDown={event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }}
           onChange={event => { setBody(event.target.value); clientId.current = null; }} />
         <Button type="submit" disabled={!hasMessage || sending}><Send aria-hidden="true" />{sending ? 'Sending…' : 'Send'}</Button>
       </div>
-    </form>}
-    {dragging && canCompose && <div className="chat-drop-overlay"><Paperclip aria-hidden="true" /><strong>Drop files to attach</strong><span>Up to 6 files · 40 MB total</span></div>}
+    </form>
+    {dragging && <div className="chat-drop-overlay"><Paperclip aria-hidden="true" /><strong>Drop files to attach</strong><span>Up to 6 files · 40 MB total</span></div>}
     <AlertDialog open={deletingId !== null} onOpenChange={open => { if (!open && !deleting) setDeletingId(null); }}>
       <AlertDialogContent finalFocus={() => {
         const trigger = deleteTrigger.current;

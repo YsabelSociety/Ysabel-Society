@@ -15,7 +15,7 @@ export function PreviewReplyButton({ label, onClick, className = '', disabled = 
 export default function PreviewReply({ token, role, target, slide, onClose }: {
   token: string; role: ChatRole; target: ContentRef; slide?: number; onClose: () => void;
 }) {
-  const privateReply = role === 'viewer';
+  const privateReply = role === 'viewer' && isInstagramReply(target);
   const [peer, setPeer] = useState<ChatPeer>(privateReply ? 'admin' : 'team');
   const [body, setBody] = useState('');
   const [status, setStatus] = useState<'idle' | 'sending' | 'sent'>('idle');
@@ -24,8 +24,6 @@ export default function PreviewReply({ token, role, target, slide, onClose }: {
   const peers = (['team', 'admin', 'viewer', 'ereza'] as const).filter(item => item !== role && !(item === 'ereza' && target.kind === 'story'));
   const at = target.anchor?.atMs;
   const location = [slide && `Slide ${slide}`, at !== undefined && formatChatFrame(at)].filter(Boolean).join(' · ');
-
-  if (privateReply && !isInstagramReply(target)) return null;
 
   async function send(event: FormEvent) {
     event.preventDefault();

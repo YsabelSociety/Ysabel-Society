@@ -128,7 +128,6 @@
 .chat-message-actions > button[aria-label] { justify-content: center; min-width: 32px; }
 .chat-message-actions > button:hover { opacity: .75; }
 .chat-message-actions:empty { display: none; }
-.chat-reply-guidance { color: #536650; font-size: 13px; }
 .chat-context-link, .chat-compose-context { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 9px; background: #e1e7da; border-left: 2px solid #748970; min-width: 0; }
 .chat-quote, .chat-context-link { margin-top: 7px; text-align: left; }
 .chat-context-link { width: 100%; }
@@ -143,6 +142,7 @@ button.chat-context-link:hover { background: #d6e1d1; cursor: pointer; }
 .chat-compose-context button { display: inline-grid; place-items: center; min-width: 34px; min-height: 34px; cursor: pointer; }
 .chat-input-row { display: flex; align-items: flex-end; gap: 8px; }
 .chat-input-row textarea { min-width: 0; flex: 1; min-height: 49px; max-height: 130px; resize: vertical; border: 1px solid #cdd6c8; border-radius: 5px; background: #fafaf6; padding: 8px 9px; color: #292f29; font-size: 16px; }
+.chat-compose[data-private="true"] textarea { min-height: 90px; max-height: max(90px, min(220px, 26dvh)); padding: 10px 12px; font-size: 17px; line-height: 1.35; }
 .chat-input-row button { min-height: 43px; }
 .chat-feedback { color: #844434; font-size: 13px; }
 .chat-feedback button { text-decoration: underline; cursor: pointer; }
@@ -214,4 +214,5 @@ button.chat-context-link:hover { background: #d6e1d1; cursor: pointer; }
 @media (max-height: 550px) and (max-width: 760px) {
   .team-chat-title:not(:has([role="alert"], button)) { display: none; }
   .chat-compose-context { padding-block: 3px; }
+  .chat-compose[data-private="true"] textarea { min-height: 70px; }
 }

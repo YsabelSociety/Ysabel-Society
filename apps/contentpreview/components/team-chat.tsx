@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
-import { ArrowUpRight, FileText, LockKeyhole, MessageCircle, Paperclip, Reply, Send, Users, X } from 'lucide-react';
+import { ArrowUpRight, FileText, LockKeyhole, Paperclip, Reply, Send, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ChatContentMedia, formatFileSize, SharedFiles } from '@/components/chat-media';
 import { calendarToday } from '@/lib/calendar-today';
@@ -11,6 +11,14 @@ type Page = { messages: Message[]; before: number | null };
 const dateLabel = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Tirane' });
 const formatDay = (day: string) => dateLabel.format(new Date(day + 'T12:00:00Z'));
+
+function ChatAvatar({ profile }: { profile: ChatPeer }) {
+  return <span className={`chat-avatar chat-avatar--${profile}`} aria-hidden="true">
+    {profile === 'team'
+      ? <img src="/contentpreview-app/ysabel-instagram-profile.jpg" alt="" width="96" height="96" />
+      : CHAT_NAMES[profile].charAt(0)}
+  </span>;
+}
 
 function ContextDetails({ content }: { content: ChatContext }) {
   return <><small>{CONTENT_LABEL[content.kind]}{content.date && ' · ' + formatDay(content.date)}{content.time && ' · ' + content.time}</small><strong>{content.title}</strong></>;
@@ -180,17 +188,23 @@ function Room({ token, role, peer, today, context, clearContext, onOpen, body, s
     onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = sending ? 'none' : 'copy'; } }}
     onDragLeave={event => { if (event.dataTransfer.types.includes('Files')) { dragDepth.current = Math.max(0, dragDepth.current - 1); if (!dragDepth.current) setDragging(false); } }}
     onDrop={dropFiles}>
-    <header className="chat-room-header"><div><h2>{peer === 'team' ? 'Ysabel team' : CHAT_NAMES[peer]}</h2><p>{peer === 'team' ? 'Arber, Baton and Ereza' : 'Private conversation'}</p></div><span>Prishtina time</span></header>
+    <header className="chat-room-header">
+      <div className="chat-room-identity"><ChatAvatar profile={peer} /><div><h2>{peer === 'team' ? 'Ysabel team' : CHAT_NAMES[peer]}</h2>
+        <p>{peer === 'team' ? 'Arber, Baton and Ereza' : <><LockKeyhole aria-hidden="true" />Private conversation</>}</p></div></div>
+      <span>Prishtina time</span>
+    </header>
     <div ref={scroller} className="chat-history" role="log" aria-label="Messages">
       {before && <button type="button" className="chat-older" disabled={paging} onClick={() => void loadEarlier()}>{paging ? 'Loading…' : 'Earlier messages'}</button>}
       {readError && <p className="chat-feedback" role="status">{readError} <button type="button" onClick={() => void refresh()}>Retry</button></p>}
-      {!readError && !messages.length && <div className="chat-empty"><MessageCircle aria-hidden="true" /><p>{hasLoaded ? 'Start the conversation' : 'Opening conversation…'}</p><time dateTime={today}>{formatDay(today)}</time></div>}
+      {!readError && !messages.length && <div className="chat-empty"><ChatAvatar profile={peer} /><p>{hasLoaded ? 'Start the conversation' : 'Opening conversation…'}</p><time dateTime={today}>{formatDay(today)}</time></div>}
       {Array.from(days).map(([day, entries]) => <section key={day} className="chat-day" aria-label={formatDay(day)}>
         <h3>{day === today ? 'Today · ' : ''}<time dateTime={day}>{formatDay(day)}</time></h3>
         {entries.map(message => {
           const parent = message.replyTo ? messageById.get(message.replyTo) : undefined;
           const mine = message.sender === role;
-          return <article key={message.id} className={'chat-message' + (mine ? ' is-mine' : '')}>
+          return <div key={message.id} className={'chat-message-row' + (mine ? ' is-mine' : '')}>
+            <ChatAvatar profile={message.sender} />
+            <article className={'chat-message' + (mine ? ' is-mine' : '')}>
             <div className="chat-message-details"><strong>{mine ? 'You' : CHAT_NAMES[message.sender]}</strong><time dateTime={new Date(message.createdAt).toISOString()}>{clock.format(message.createdAt)}</time></div>
             {message.replyTo && <div className="chat-quote"><small>{parent ? 'Reply to ' + (parent.sender === role ? 'you' : CHAT_NAMES[parent.sender]) : 'Reply to an earlier message'}</small>{parent && <span>{replyText(parent)}</span>}</div>}
             {message.content && <div className="chat-content-card">
@@ -202,7 +216,8 @@ function Room({ token, role, peer, today, context, clearContext, onOpen, body, s
             {Boolean(message.attachments?.length) && <SharedFiles messageId={message.id} files={message.attachments!} />}
             {message.body && <MessageText body={message.body} />}
             <button type="button" className="chat-reply" disabled={sending} onClick={() => { if (context) clearContext(); setReply(message); clientId.current = null; input.current?.focus(); }}><Reply aria-hidden="true" />Reply</button>
-          </article>;
+            </article>
+          </div>;
         })}
       </section>)}
     </div>
@@ -237,11 +252,13 @@ export default function TeamChat({ token, role, today, context, clearContext, on
   const [drafts, setDrafts] = useState<Partial<Record<ChatPeer, string>>>({});
   const peers = (['team', 'admin', 'viewer', 'ereza'] as const).filter(item => item !== role);
   return <section className="team-chat">
-    <header className="team-chat-title"><h1>Chat</h1><p>Talk through the content with your team.</p>{openError && <p role="alert">{openError}</p>}</header>
+    <header className="team-chat-title"><h1>Chat</h1>{openError && <p role="alert">{openError}</p>}</header>
     <div className="team-chat-layout">
-      <nav className="chat-conversations" aria-label="Conversations">{peers.map(item => <button key={item} type="button" aria-pressed={item === peer} onClick={() => setPeer(item)}>
-        {item === 'team' ? <Users aria-hidden="true" /> : <LockKeyhole aria-hidden="true" />}{CHAT_NAMES[item]}
-      </button>)}</nav>
+      <nav className="chat-conversations" aria-label="Conversations">
+        {peers.map(item => <button key={item} type="button" aria-pressed={item === peer} onClick={() => setPeer(item)}>
+          <ChatAvatar profile={item} /><strong>{CHAT_NAMES[item]}</strong>
+        </button>)}
+      </nav>
       <Room key={peer} token={token} role={role} peer={peer} today={today} context={context} clearContext={clearContext} onOpen={onOpen}
         body={drafts[peer] || ''} setBody={value => setDrafts(current => ({ ...current, [peer]: value }))} />
     </div>

@@ -1,8 +1,16 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { Check, Send, X } from 'lucide-react';
+import { Check, MessageCircle, Send, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CHAT_NAMES, formatChatFrame, sendChatText, type ChatPeer, type ChatRole, type ContentRef } from '@/lib/team-chat';
 import './preview-reply.css';
+
+export function PreviewReplyButton({ label, onClick, className = '', disabled = false }: {
+  label: string; onClick: () => void; className?: string; disabled?: boolean;
+}) {
+  return <button type="button" className={`preview-reply-icon ${className}`} aria-label={label} title={label} disabled={disabled} onClick={onClick}>
+    <MessageCircle aria-hidden="true" />
+  </button>;
+}
 
 export default function PreviewReply({ token, role, target, slide, onClose }: {
   token: string; role: ChatRole; target: ContentRef; slide?: number; onClose: () => void;

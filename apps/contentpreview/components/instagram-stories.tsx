@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, Check, ChevronLeft, ChevronRight, CirclePlay, GripVertical, Images, MessageCircle, Pause, Play, Plus, Trash2, Upload, X } from 'lucide-react';
+import { ArrowRight, Check, ChevronLeft, ChevronRight, CirclePlay, GripVertical, Images, Pause, Play, Plus, Trash2, Upload, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -9,7 +9,7 @@ import { useCalendarToday } from '@/lib/calendar-today';
 import { groupStoriesByDay, moveStory, shortDate, STORY_DAYS, storyDate, storyDayLabel, weekOf, weekTitle, type StoryItem } from '@/lib/stories';
 import { storyWeekLoader, type StoryMediaAsset as Media, type StoryWeek as Week, type StoryWeekSummary as WeekSummary } from '@/lib/story-week-loader';
 import { chatFrame, seekChatFrame, type ChatRole, type ContentRef } from '@/lib/team-chat';
-import PreviewReply from '@/components/preview-reply';
+import PreviewReply, { PreviewReplyButton } from '@/components/preview-reply';
 import './instagram-stories.css';
 import './story-day-layout.css';
 
@@ -59,7 +59,7 @@ function StoryAgenda({ days, weekStart, today, onPreview }: {
   })}</div>;
 }
 
-function StoryPlayer({ items, assetsById, start, date, dayName, nextDay, onClose, reply, atMs }: {
+function StoryPlayer({ items, assetsById, start, date, dayName, nextDay, onClose, reply, atMs, startReply }: {
   items: StoryItem[];
   assetsById: ReadonlyMap<string, Media>;
   start: number;
@@ -69,12 +69,14 @@ function StoryPlayer({ items, assetsById, start, date, dayName, nextDay, onClose
   onClose: () => void;
   reply?: { token: string; role: ChatRole; week: string };
   atMs?: number;
+  startReply?: boolean;
 }) {
   const [index, setIndex] = useState(start);
   const [paused, setPaused] = useState(false);
   const [readyId, setReadyId] = useState<string | null>(null);
   const [finished, setFinished] = useState(false);
-  const [target, setTarget] = useState<ContentRef | null>(null);
+  const [target, setTarget] = useState<ContentRef | null>(() => startReply && reply && items[start]
+    ? { kind: 'story', scope: reply.week, id: items[start].id } : null);
   const stage = useRef<HTMLDivElement>(null);
   const swipe = useRef<number | null>(null);
   const item = items[index];
@@ -129,10 +131,10 @@ function StoryPlayer({ items, assetsById, start, date, dayName, nextDay, onClose
         <div className="story-player-identity"><strong>ysabelsociety</strong><time>{date}{!finished && item.time ? ' · ' + item.time : ''}</time></div>
         <span>{index + 1} / {items.length}</span>
         {!finished && asset && !video(asset) && <button aria-label={paused ? 'Play stories' : 'Pause stories'} onClick={() => setPaused(!paused)}>{paused ? <Play /> : <Pause />}</button>}
-        {!finished && reply && <button disabled={Boolean(target)} aria-label="Reply to this story" title="Reply to this story" onClick={() => {
+        {!finished && reply && <PreviewReplyButton disabled={Boolean(target)} label="Reply to this story" onClick={() => {
           const atMs = chatFrame(stage.current?.querySelector('video'));
           setTarget({ kind: 'story', scope: reply.week, id: item.id, anchor: atMs === undefined ? undefined : { atMs } });
-        }}><MessageCircle /></button>}
+        }} />}
         <button aria-label="Close story preview" onClick={onClose}><X /></button>
       </header>
       {finished ? (
@@ -144,7 +146,7 @@ function StoryPlayer({ items, assetsById, start, date, dayName, nextDay, onClose
         </div>
       ) : (
         <>
-          {asset ? <StoryMedia key={item.id} asset={asset} fit={item.fit} full atMs={index === start ? atMs : undefined} onReady={() => setReadyId(item.id)} onEnded={target ? undefined : next} /> : <p className="story-unavailable">This media is no longer available.</p>}
+          {asset ? <StoryMedia key={item.id} asset={asset} fit={item.fit} full atMs={index === start ? atMs ?? (startReply ? 0 : undefined) : undefined} onReady={() => setReadyId(item.id)} onEnded={target ? undefined : next} /> : <p className="story-unavailable">This media is no longer available.</p>}
           {item.caption && <p className="story-caption-overlay">{item.caption}</p>}
         </>
       )}
@@ -170,6 +172,7 @@ export default function InstagramStories({ assets, token, canEdit, mobile, onUpl
   const [picker, setPicker] = useState(false), [choices, setChoices] = useState<string[]>([]), [query, setQuery] = useState(''), [page, setPage] = useState(0);
   const [preview, setPreview] = useState<string | null>(null), [day, setDay] = useState<number | null>(null);
   const [startFrame, setStartFrame] = useState<number>();
+  const [startReply, setStartReply] = useState(false);
   const [viewerView, setViewerView] = useState<'schedule' | 'gallery'>('gallery');
   const showSchedule = !canEdit && viewerView === 'schedule';
   const latest = useRef(week); latest.current = week;
@@ -304,6 +307,7 @@ export default function InstagramStories({ assets, token, canEdit, mobile, onUpl
         >
           {asset ? <StoryThumbnail asset={asset} fit={item.fit} /> : <span>Media unavailable</span>}
         </button>
+        {!editing && asset && <PreviewReplyButton label={`Reply to ${label}, ${STORY_DAYS[item.day]}`} onClick={() => { setStartReply(true); setPreview(item.id); }} />}
         <div className="story-card-meta">
           <strong>{label}</strong>
           <time dateTime={storyDate(week.weekStart, item.day) + (item.time ? 'T' + item.time : '')}>
@@ -408,8 +412,9 @@ export default function InstagramStories({ assets, token, canEdit, mobile, onUpl
         date={storyDayLabel(week.weekStart, previewGroup.day)}
         dayName={previewGroup.name}
         nextDay={nextGroup ? { name: nextGroup.name, open: () => openDay(nextGroup) } : undefined}
-        onClose={() => { setPreview(null); setStartFrame(undefined); }}
+        onClose={() => { setPreview(null); setStartFrame(undefined); setStartReply(false); }}
         atMs={startFrame}
+        startReply={startReply}
         reply={editing ? undefined : { token, role: canEdit ? 'admin' : 'viewer', week: week.weekStart }}
       />
     )}

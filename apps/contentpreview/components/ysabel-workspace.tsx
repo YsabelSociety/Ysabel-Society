@@ -40,7 +40,7 @@ import MediaFileDrop from '@/components/media-file-drop';
 import VirtualMediaGrid from '@/components/virtual-media-grid';
 import SlideSequence from '@/components/slide-sequence';
 import CoverPicker from '@/components/cover-picker';
-import PreviewReply from '@/components/preview-reply';
+import PreviewReply, { PreviewReplyButton } from '@/components/preview-reply';
 import { saveCoverChange } from '@/lib/carousel-cover';
 import { coverSize, dragCropPosition } from '@/lib/grid-framing';
 import { mediaRequestError, validatePublishMedia, type UploadTask } from '@/lib/media-transfer';
@@ -942,6 +942,7 @@ type FeedGridProps = {
   grayscale?: boolean; colorRhythm?: boolean; similarity?: boolean; exchangeFirst: number | null;
   dropTarget?: number | null;
   onTile: (index: number, asset: Asset | null, slideId?: string) => void; onDragStart: (source: DragSource) => void;
+  onReply?: (asset: Asset, anchor?: ChatAnchor) => void;
   onDragEnd: () => void;
   onPointerStart: (source: DragSource, pointer: { pointerId: number; x: number; y: number }) => void;
   onDrop: (index: number) => void; onDelete: (index: number) => void; onCrop: (asset: Asset) => void;
@@ -949,7 +950,7 @@ type FeedGridProps = {
 
 export function FeedGrid({
   positions, assets, edit, viewer = false, scale = 'phone', grayscale, colorRhythm, similarity, exchangeFirst,
-  dropTarget, onTile, onDragStart, onDragEnd, onPointerStart, onDrop, onDelete, onCrop,
+  dropTarget, onTile, onReply, onDragStart, onDragEnd, onPointerStart, onDrop, onDelete, onCrop,
 }: FeedGridProps) {
   const byId = useMemo(() => new Map(assets.map((asset) => [asset.id, asset])), [assets]);
   const cropDrag = useRef<{ pointerId: number; index: number; asset: Asset; latest: Asset; image: HTMLImageElement; startX: number; startY: number; width: number; height: number; renderedWidth: number; renderedHeight: number; moved: boolean } | null>(null);
@@ -1066,6 +1067,11 @@ export function FeedGrid({
               {edit && asset && <span className="crop-drag-hint"><Move />{framing ? 'Drag image to frame' : swiping ? 'Swipe to browse slides' : 'Drag to move post'}</span>}
             </div>
             {asset && (isVideoAsset(asset) || isCarousel) && <InlineVideoControl />}
+            {asset && !edit && onReply && <PreviewReplyButton label={`Reply to post ${index + 1}`} onClick={() => {
+              const stage = gridRef.current?.querySelector(`[data-feed-index="${index}"]`) ?? null;
+              const atMs = chatFrame(currentGridVideo(stage));
+              onReply(asset, activeSlideId || atMs !== undefined ? { slideId: activeSlideId, atMs } : undefined);
+            }} />}
             {edit && isCarousel && !framing && <button className="tile-swipe-toggle" type="button" aria-label={swiping ? 'Move whole carousel post' : 'Swipe slides in grid'} aria-pressed={swiping} onPointerDown={event => event.stopPropagation()} onClick={() => setSwipeId(swiping ? null : instanceKey)}>{swiping ? <>Move<span className="swipe-toggle-post"> post</span></> : 'Swipe'}</button>}
             {edit && asset && visibleAsset && (!isVideoAsset(visibleAsset) || framing) && <button className="tile-frame-toggle" type="button" aria-label={framing ? 'Finish framing photo' : 'Adjust photo framing'} aria-pressed={framing} onClick={() => setFrameId(framing ? null : instanceKey)}>{framing ? 'Done' : 'Frame'}</button>}
             {framing && visibleAsset && !isVideoAsset(visibleAsset) && <div className="tile-crop-zoom" aria-label="Visible slide zoom">
@@ -2548,11 +2554,18 @@ export default function YsabelWorkspace() {
     onTile, onDragStart: startMediaDrag, onDragEnd: endMediaDrag, onPointerStart: beginPointerDrag, onDrop, onDelete: removePosition, onCrop: updateAsset,
   };
 
+  const replyToPost = (asset: Asset, anchor?: ChatAnchor) => {
+    setPostId(asset.id);
+    setPostStart(anchor);
+    setPostReply({ kind: 'post', scope: activeBoardId, id: asset.id, anchor });
+  };
+
   const renderPreview = (presentationView = false) => {
     const props = {
       ...commonGridProps, positions: displayPositions, assets: displayAssets,
       edit: presentationView ? false : edit, colorRhythm: presentationView ? false : colorRhythm,
       similarity: presentationView ? false : similarity, exchangeFirst: null,
+      onReply: presentationView || edit || !userRole || userRole === 'captions' || !publishedSnapshot ? undefined : replyToPost,
     };
     if (view === 'desktop') return <DesktopPreview {...props} />;
     if (view === 'grid') return <GridPreview {...props} />;
@@ -3078,12 +3091,12 @@ export default function YsabelWorkspace() {
             </div>
             {postReply && userRole && userRole !== 'captions' ? <PreviewReply token={authToken} role={userRole} target={postReply} slide={postReply.anchor?.slideId ? [postAsset.id, ...postAsset.slides].indexOf(postReply.anchor.slideId) + 1 : undefined} onClose={() => setPostReply(null)} />
               : !presentation && !edit && publishedSnapshot?.positions.includes(postAsset.id) && <div className="post-chat-reply">
-                <Button variant="outline" onClick={() => {
+                <PreviewReplyButton label="Reply to this post or slide" onClick={() => {
                   const stage = postMedia.current;
                   const slideId = stage?.querySelector<HTMLElement>('[data-active-slide="true"]')?.dataset.slideId;
                   const atMs = chatFrame(currentGridVideo(stage));
                   setPostReply({ kind: 'post', scope: activeBoardId, id: postAsset.id, anchor: slideId || atMs !== undefined ? { slideId, atMs } : undefined });
-                }}><MessageCircle />Reply</Button>
+                }} />
               </div>}
             {canEdit && !presentation && !postReply && <div className="post-edit-cover">
               <span>Change only the cover. Keep the rest of your carousel.</span>

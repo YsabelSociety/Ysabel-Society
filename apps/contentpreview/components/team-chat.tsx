@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEve
 import { ArrowUpRight, FileText, LockKeyhole, Paperclip, Reply, Send, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ChatContentMedia, formatFileSize, SharedFiles } from '@/components/chat-media';
+import { ChatAvatar, ChatProfileEditor, useChatProfiles, type ChatProfiles } from '@/components/chat-profiles';
 import { calendarToday } from '@/lib/calendar-today';
 import { CHAT_ENDPOINT as endpoint, CHAT_NAMES, CONTENT_LABEL, MAX_CHAT_BYTES, MAX_CHAT_FILES, formatChatFrame, sendChatText, uploadChatMessage, type ChatAttachment, type ChatContent, type ChatContext, type ChatPeer, type ChatRole, type ContentRef } from '@/lib/team-chat';
 import type { ChatUnread } from '@/lib/use-chat-alerts';
@@ -12,14 +13,6 @@ type Page = { messages: Message[]; before: number | null };
 const dateLabel = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Tirane' });
 const formatDay = (day: string) => dateLabel.format(new Date(day + 'T12:00:00Z'));
-
-function ChatAvatar({ profile }: { profile: ChatPeer }) {
-  return <span className={`chat-avatar chat-avatar--${profile}`} aria-hidden="true">
-    {profile === 'team'
-      ? <img src="/contentpreview-app/ysabel-instagram-profile.jpg" alt="" width="96" height="96" />
-      : CHAT_NAMES[profile].charAt(0)}
-  </span>;
-}
 
 function ContextDetails({ content }: { content: ChatContext }) {
   const slide = 'media' in content ? (content as ChatContent).media?.findIndex(item => item.id === content.anchor?.slideId) : undefined;
@@ -37,10 +30,11 @@ function MessageText({ body }: { body: string }) {
 
 const replyText = (message: Message) => message.body || message.attachments?.[0]?.name || 'Attachment';
 
-function Room({ token, role, peer, today, onOpen, body, setBody, markRead }: {
+function Room({ token, role, peer, today, onOpen, body, setBody, markRead, profiles }: {
   token: string; role: ChatRole; peer: ChatPeer; today: string;
   onOpen: (ref: ContentRef) => void; body: string; setBody: (value: string) => void;
   markRead: (peer: ChatPeer, id: number) => void;
+  profiles: ChatProfiles;
 }) {
   const [recent, setRecent] = useState<Message[]>([]);
   const [older, setOlder] = useState<Message[]>([]);
@@ -187,22 +181,22 @@ function Room({ token, role, peer, today, onOpen, body, setBody, markRead }: {
     onDragLeave={event => { if (event.dataTransfer.types.includes('Files')) { dragDepth.current = Math.max(0, dragDepth.current - 1); if (!dragDepth.current) setDragging(false); } }}
     onDrop={dropFiles}>
     <header className="chat-room-header">
-      <div className="chat-room-identity"><ChatAvatar profile={peer} /><div><h2>{peer === 'team' ? 'Ysabel team' : CHAT_NAMES[peer]}</h2>
+      <div className="chat-room-identity"><ChatAvatar profile={peer} profiles={profiles} /><div><h2>{peer === 'team' ? 'Ysabel team' : CHAT_NAMES[peer]}</h2>
         <p>{peer === 'team' ? 'Arber, Baton and Ereza' : <><LockKeyhole aria-hidden="true" />Private conversation</>}</p></div></div>
       <span>Prishtina time</span>
     </header>
     <div ref={scroller} className="chat-history" role="log" aria-label="Messages">
       {before && <button type="button" className="chat-older" disabled={paging} onClick={() => void loadEarlier()}>{paging ? 'Loading…' : 'Earlier messages'}</button>}
       {readError && <p className="chat-feedback" role="status">{readError} <button type="button" onClick={() => void refresh()}>Retry</button></p>}
-      {!readError && !messages.length && <div className="chat-empty"><ChatAvatar profile={peer} /><p>{hasLoaded ? 'Start the conversation' : 'Opening conversation…'}</p><time dateTime={today}>{formatDay(today)}</time></div>}
+      {!readError && !messages.length && <div className="chat-empty"><ChatAvatar profile={peer} profiles={profiles} /><p>{hasLoaded ? 'Start the conversation' : 'Opening conversation…'}</p><time dateTime={today}>{formatDay(today)}</time></div>}
       {Array.from(days).map(([day, entries]) => <section key={day} className="chat-day" aria-label={formatDay(day)}>
         <h3>{day === today ? 'Today · ' : ''}<time dateTime={day}>{formatDay(day)}</time></h3>
         {entries.map(message => {
           const parent = message.replyTo ? messageById.get(message.replyTo) : undefined;
           const mine = message.sender === role;
           return <div key={message.id} className={'chat-message-row' + (mine ? ' is-mine' : '')}>
-            <ChatAvatar profile={message.sender} />
-            <article className={'chat-message' + (mine ? ' is-mine' : '')}>
+            <ChatAvatar profile={message.sender} profiles={profiles} />
+            <article className="chat-message" data-sender={message.sender}>
             <div className="chat-message-details"><strong>{mine ? 'You' : CHAT_NAMES[message.sender]}</strong><time dateTime={new Date(message.createdAt).toISOString()}>{clock.format(message.createdAt)}</time></div>
             {message.replyTo && <div className="chat-quote"><small>{parent ? 'Reply to ' + (parent.sender === role ? 'you' : CHAT_NAMES[parent.sender]) : 'Reply to an earlier message'}</small>{parent && <span>{replyText(parent)}</span>}</div>}
             {message.content && <div className="chat-content-card">
@@ -247,16 +241,19 @@ export default function TeamChat({ token, role, today, onOpen, openError, peer, 
   peer: ChatPeer; onPeer: (peer: ChatPeer) => void; unread: ChatUnread; markRead: (peer: ChatPeer, id: number) => void;
 }) {
   const [drafts, setDrafts] = useState<Partial<Record<ChatPeer, string>>>({});
+  const { profiles, setProfiles } = useChatProfiles(token);
   const peers = (['team', 'admin', 'viewer', 'ereza'] as const).filter(item => item !== role);
   return <section className="team-chat">
-    <header className="team-chat-title"><h1>Chat</h1>{openError && <p role="alert">{openError}</p>}</header>
+    <header className="team-chat-title"><div><h1>Chat</h1>{openError && <p role="alert">{openError}</p>}</div>
+      {role === 'admin' && <ChatProfileEditor token={token} profiles={profiles} onSaved={(role, version) => setProfiles(current => ({ ...current, [role]: version }))} />}
+    </header>
     <div className="team-chat-layout">
       <nav className="chat-conversations" aria-label="Conversations">
         {peers.map(item => <button key={item} type="button" aria-pressed={item === peer} onClick={() => onPeer(item)}>
-          <ChatAvatar profile={item} /><strong>{CHAT_NAMES[item]}</strong>{Boolean(unread[item]) && <span className="chat-unread" aria-label={unread[item] + ' unread messages'}>{unread[item]! > 99 ? '99+' : unread[item]}</span>}
+          <ChatAvatar profile={item} profiles={profiles} /><strong>{CHAT_NAMES[item]}</strong>{Boolean(unread[item]) && <span className="chat-unread" aria-label={unread[item] + ' unread messages'}>{unread[item]! > 99 ? '99+' : unread[item]}</span>}
         </button>)}
       </nav>
-      <Room key={peer} token={token} role={role} peer={peer} today={today} onOpen={onOpen} markRead={markRead}
+      <Room key={peer} token={token} role={role} peer={peer} today={today} onOpen={onOpen} markRead={markRead} profiles={profiles}
         body={drafts[peer] || ''} setBody={value => setDrafts(current => ({ ...current, [peer]: value }))} />
     </div>
   </section>;

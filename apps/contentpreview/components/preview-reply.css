@@ -27,3 +27,34 @@
 .ereza-review-dialog:has(.preview-reply) .ereza-review-player { height: min(44dvh, 460px); }
 .post-dialog:has(.preview-reply) { max-height: calc(100dvh - 18px); overflow-y: auto; }
 .post-dialog:has(.preview-reply) .post-media { max-height: min(55dvh, 640px); }
+.preview-reply-icon {
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid #b1bcac;
+  border-radius: 50%;
+  background: #faf9f1;
+  color: #344b38;
+  cursor: pointer;
+}
+.preview-reply-icon svg { width: 16px; height: 16px; stroke-width: 1.8; }
+.preview-reply-icon:hover { background: #e8eee0; }
+.preview-reply-icon:focus-visible { outline: 2px solid #55734c; outline-offset: 2px; }
+.preview-reply-icon:disabled { opacity: .55; cursor: default; }
+.feed-tile-wrap .preview-reply-icon, .story-card .preview-reply-icon, .ereza-review-tile .preview-reply-icon {
+  position: absolute;
+  z-index: 5;
+  top: 7px;
+  left: 7px;
+  border-color: #ffffff65;
+  background: #1f2925dc;
+  color: #fffdf4;
+}
+.feed-tile-wrap .preview-reply-icon:hover, .story-card .preview-reply-icon:hover, .ereza-review-tile .preview-reply-icon:hover { background: #364d3f; }
+.story-card { position: relative; }
+.story-player > header .preview-reply-icon { width: 32px; height: 32px; color: #fffdf4; background: #202922dc; border-color: #ffffff65; }
+.feed-grid--phone .preview-reply-icon { top: 4px; left: 4px; width: 29px; height: 29px; }
+.feed-grid--phone .preview-reply-icon svg { width: 14px; height: 14px; }

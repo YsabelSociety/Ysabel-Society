@@ -22,7 +22,8 @@ test('navigation removes comparison and standalone publication calendar without 
 test('mobile puts labeled primary destinations below the workspace and keeps viewer access limited', () => {
   const nav = source.slice(source.indexOf('export function WorkspaceNavigation('), source.indexOf('const AssetVisual'));
   for (const label of ['Grid', 'Stories', 'Library', 'Notes', 'Captions']) assert.ok(nav.includes(`mobileLabel: '${label}'`));
-  assert.match(nav, /filter\(item => !viewer \|\| item\.value === 'feed' \|\| item\.value === 'stories'\)/);
+  assert.match(nav, /filter\(item => canOpenSection\(role, item\.value\)\)/);
+  assert.match(source, /section === 'feed' \|\| section === 'review' \|\| \(role === 'ereza' \? section === 'ereza' : section === 'stories'\)/);
   assert.match(nav, /!viewer && <div className="rail-more"/);
   assert.match(nav, /DropdownMenuContent side="top"/);
   assert.match(nav, /preloadSection\(value\);\s*onNavigate\(value\)/);

@@ -892,7 +892,7 @@ article.selected .library-selection-mark { border-color: #1d3428; background: #1
     padding: 0;
     overflow: visible;
   }
-  .rail--viewer .rail-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 340px; gap: 12px; }
+  .rail--viewer .rail-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 420px; gap: 8px; }
   .rail .rail-link {
     min-width: 0;
     min-height: 0;

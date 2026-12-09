@@ -57,16 +57,22 @@ import { FEED_SIZE, emptyFeed, readStoredFeed, readStoredFeedRows, workspacePayl
 const loadOccasions = () => import('@/components/occasions-calendar');
 const loadEreza = () => import('@/components/ereza-planning');
 const loadStories = () => import('@/components/instagram-stories');
+const loadReview = () => import('@/components/ereza-review');
+const ErezaReview = lazy(loadReview);
 const InstagramStories = lazy(loadStories);
 const OccasionsCalendar = lazy(loadOccasions);
 const ErezaPlanning = lazy(loadEreza);
 const preloadSection = (section: string) => {
-  const load = section === 'stories' ? loadStories : section === 'occasions' ? loadOccasions : section === 'ereza' ? loadEreza : null;
+  const load = section === 'stories' ? loadStories : section === 'occasions' ? loadOccasions : section === 'ereza' ? loadEreza : section === 'review' ? loadReview : null;
   if (load) void load().catch(() => undefined);
 };
 
 type ViewMode = 'mobile' | 'desktop' | 'grid';
-type Section = 'feed' | 'stories' | 'media' | 'occasions' | 'notes' | 'captions' | 'ereza' | 'archive' | 'settings';
+type Section = 'feed' | 'stories' | 'media' | 'occasions' | 'notes' | 'captions' | 'ereza' | 'review' | 'archive' | 'settings';
+type UserRole = 'admin' | 'viewer' | 'ereza';
+function canOpenSection(role: UserRole, section: Section) {
+  return role === 'admin' || section === 'feed' || section === 'review' || (role === 'ereza' ? section === 'ereza' : section === 'stories');
+}
 type RearrangeMode = 'swap' | 'insert';
 type DragSource = { type: 'grid' | 'library'; index?: number; id?: string };
 
@@ -86,7 +92,7 @@ type CaptionPool = { available: string[]; used: string[] };
 type CaptionCatalog = Record<string, string>;
 type CommunityCaptionStore = Record<string, CaptionPool>;
 type WorkspaceData = {
-  role?: 'admin' | 'viewer'; username?: string;
+  role?: UserRole; username?: string;
   defaultBoardId?: string | null;
   boards: Board[];
   media: (Asset & { publicPath?: string })[];
@@ -386,18 +392,24 @@ async function getVideoConverter() {
   return videoConverterPromise;
 }
 
-async function transcodeVideo(file: File) {
+async function transcodeVideo(file: File, review = false) {
   const converter = await getVideoConverter();
   const token = crypto.randomUUID().replaceAll('-', '');
   const inputName = `input-${token}.${fileExtension(file.name) || 'video'}`;
+  const mountPoint = `/review-${token}`;
   const outputName = `output-${token}.mp4`;
+  let mounted = false;
   try {
-    await converter.writeFile(inputName, new Uint8Array(await file.arrayBuffer()));
+    if (review) {
+      await converter.createDir(mountPoint);
+      await converter.mount('WORKERFS' as import('@ffmpeg/ffmpeg').FFFSType, { blobs: [{ name: inputName, data: file }] }, mountPoint);
+      mounted = true;
+    } else await converter.writeFile(inputName, new Uint8Array(await file.arrayBuffer()));
     const result = await converter.exec([
-      '-i', inputName,
+      '-i', mounted ? mountPoint + '/' + inputName : inputName,
       '-map', '0:v:0', '-map', '0:a:0?',
-      '-vf', "scale=w='min(1920,iw)':h='min(1920,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
-      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
+      '-vf', review ? "scale=w='min(1280,iw)':h='min(1280,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2" : "scale=w='min(1920,iw)':h='min(1920,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+      '-c:v', 'libx264', '-preset', review ? 'ultrafast' : 'veryfast', '-crf', review ? '23' : '20', '-pix_fmt', 'yuv420p',
       '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart',
       outputName,
     ], 15 * 60 * 1000);
@@ -407,8 +419,15 @@ async function transcodeVideo(file: File) {
     const bytes = new Uint8Array(output.byteLength); bytes.set(output);
     return new File([bytes], file.name.replace(/\.[^.]+$/, '') + '.mp4', { type: 'video/mp4', lastModified: file.lastModified });
   } finally {
-    await Promise.allSettled([converter.deleteFile(inputName), converter.deleteFile(outputName)]);
+    if (mounted) await converter.unmount(mountPoint).catch(() => undefined);
+    await Promise.allSettled([review ? converter.deleteDir(mountPoint) : converter.deleteFile(inputName), converter.deleteFile(outputName)]);
   }
+}
+
+function prepareReviewVideo(file: File) {
+  const task = videoConversionQueue.then(() => transcodeVideo(file, true));
+  videoConversionQueue = task.then(() => undefined, () => undefined);
+  return task;
 }
 
 function normalizeVideo(file: File, force = false) {
@@ -612,16 +631,21 @@ function BrandAvatar({ size = 'md' }: { size?: 'sm' | 'md' | 'lg' | 'xl' }) {
   return <span className={'brand-avatar brand-avatar--' + size}><img src="/contentpreview-app/ysabel-instagram-profile.jpg" alt="Ysabel Society official Instagram profile" /></span>;
 }
 
-export function WorkspaceNavigation({ section, onNavigate, viewer = false }: { section: Section; onNavigate: (section: Section) => void; viewer?: boolean }) {
+export function WorkspaceNavigation({ section, onNavigate, role = 'admin' }: { section: Section; onNavigate: (section: Section) => void; role?: UserRole }) {
   const navItems: { label: string; value: Section; icon: typeof Grid3X3; mobileLabel?: string }[] = [
     { label: 'Instagram Grid', value: 'feed', icon: Grid3X3, mobileLabel: 'Grid' }, { label: 'Instagram Stories', value: 'stories', icon: CirclePlay, mobileLabel: 'Stories' }, { label: 'Media Library', value: 'media', icon: Images, mobileLabel: 'Library' },
     { label: 'Occasions', value: 'occasions', icon: CalendarHeart }, { label: 'Notes', value: 'notes', icon: NotebookPen, mobileLabel: 'Notes' },
     { label: 'Community Captions', value: 'captions', icon: MessageCircle, mobileLabel: 'Captions' },
-    { label: 'Ereza Reels and Stories', value: 'ereza', icon: CalendarDays },
+    { label: 'Calendar Plan', value: 'ereza', icon: CalendarDays },
+    { label: 'Ereza Stories/ Reels', value: 'review', icon: Video },
     { label: 'Archive', value: 'archive', icon: Archive },
     { label: 'Settings', value: 'settings', icon: Settings },
   ];
-  const moreItems = navItems.filter(item => !item.mobileLabel);
+  const viewer = role !== 'admin';
+  const available = navItems.filter(item => canOpenSection(role, item.value)).map(item => viewer ? {
+    ...item, mobileLabel: item.value === 'review' ? 'Ereza Reels' : item.mobileLabel || item.label,
+  } : item);
+  const moreItems = available.filter(item => !item.mobileLabel);
   const moreActive = moreItems.some(item => item.value === section);
   const navigate = (value: Section) => {
     if (value === section) return;
@@ -633,7 +657,7 @@ export function WorkspaceNavigation({ section, onNavigate, viewer = false }: { s
     <aside className={viewer ? 'rail rail--viewer' : 'rail'}>
       <div className="rail-brand"><BrandAvatar size="sm" /><span className="rail-brand-name">YSABEL<small>SOCIETY · CONTENT STUDIO</small></span></div>
       <nav className="rail-nav" aria-label="Workspace navigation">
-        {navItems.filter(item => !viewer || item.value === 'feed' || item.value === 'stories').map(({ label, mobileLabel, value, icon: Icon }) => (
+        {available.map(({ label, mobileLabel, value, icon: Icon }) => (
           <button
             type="button"
             className={['rail-link', !mobileLabel && 'rail-desktop-link', value === 'settings' && 'rail-settings', section === value && 'active'].filter(Boolean).join(' ')}
@@ -1224,7 +1248,7 @@ export default function YsabelWorkspace() {
   const [connectionError, setConnectionError] = useState('');
   const [connectionAttempt, setConnectionAttempt] = useState(0);
   const [authToken, setAuthToken] = useState('');
-  const [userRole, setUserRole] = useState<'admin' | 'viewer' | null>(null);
+  const [userRole, setUserRole] = useState<UserRole | null>(null);
   const canEdit = userRole === 'admin';
   const [workspaceReady, setWorkspaceReady] = useState(false);
   const [loginUsername, setLoginUsername] = useState('');
@@ -1250,6 +1274,7 @@ export default function YsabelWorkspace() {
   const [section, setSection] = useState<Section>('feed');
   const [storiesOpened, setStoriesOpened] = useState(false);
   const [erezaOpened, setErezaOpened] = useState(false);
+  const [reviewOpened, setReviewOpened] = useState(false);
   const [editRequested, setEdit] = useState(false);
   const edit = canEdit && editRequested;
   const [presentation, setPresentation] = useState(false);
@@ -1384,7 +1409,7 @@ export default function YsabelWorkspace() {
     workspaceLoader.load(authToken).then((data) => {
       if (cancelled) return;
       const nextBoards = Array.isArray(data.boards) ? data.boards : [];
-      setUserRole(data.role === 'admin' ? 'admin' : 'viewer');
+      setUserRole(data.role === 'admin' || data.role === 'ereza' ? data.role : 'viewer');
       setEdit(false); setSelectedId(null); setSection('feed');
       const nextAssets = Array.isArray(data.media) ? data.media.map((asset) => ({ ...asset, slides: Array.isArray(asset.slides) ? asset.slides : [], url: mediaUrl(asset) })) : [];
       setBoards(nextBoards);
@@ -1565,6 +1590,7 @@ export default function YsabelWorkspace() {
     if (mediaDeletionInFlight.current) await persistenceQueue.current.catch(() => undefined);
     setMediaSelectMode(false); setMediaSelection([]); setMediaDeleteFeedback(null); deletedMediaIds.current.clear();
     setUserRole(null); setEdit(false); setSection('feed'); setSelectedId(null); setPostId(null); setGalleryPreviewId(null); setErezaOpened(false); setStoriesOpened(false);
+    setReviewOpened(false);
     workspaceLoader.clear();
     storyWeekLoader.clear();
     uploadRecords.current.clear();
@@ -2419,13 +2445,14 @@ export default function YsabelWorkspace() {
         <span className="mobile-brand-rule" aria-hidden="true" />
         <em>Content Preview</em>
       </div>
-      <WorkspaceNavigation section={section} viewer={!canEdit} onNavigate={value => {
-        if (!canEdit && value !== 'feed' && value !== 'stories') return;
+      <WorkspaceNavigation section={section} role={userRole || 'viewer'} onNavigate={value => {
+        if (!userRole || !canOpenSection(userRole, value)) return;
         if (value === 'stories' && !storiesOpened) {
           storyWeekLoader.prime(weekOf(), authToken);
           setStoriesOpened(true);
         }
         if (value === 'ereza') setErezaOpened(true);
+        if (value === 'review') setReviewOpened(true);
         setSection(value);
       }} />
 
@@ -2715,7 +2742,8 @@ export default function YsabelWorkspace() {
         </section>}
 
         {canEdit && section === 'occasions' && <SectionLoader><OccasionsCalendar /></SectionLoader>}
-        {canEdit && (erezaOpened || section === 'ereza') && <div style={{ display: section === 'ereza' ? 'grid' : 'none', minHeight: 0 }}><SectionLoader><ErezaPlanning token={authToken} initialMonth={`${calendar.year}-${String(calendar.month + 1).padStart(2, '0')}`} /></SectionLoader></div>}
+        {(canEdit || userRole === 'ereza') && (erezaOpened || section === 'ereza') && <div style={{ display: section === 'ereza' ? 'grid' : 'none', minHeight: 0 }}><SectionLoader><ErezaPlanning token={authToken} isAdmin={canEdit} initialMonth={`${calendar.year}-${String(calendar.month + 1).padStart(2, '0')}`} /></SectionLoader></div>}
+        {userRole && (reviewOpened || section === 'review') && <div style={{ display: section === 'review' ? 'grid' : 'none', minHeight: 0 }}><SectionLoader><ErezaReview token={authToken} canUpload={userRole === 'ereza'} active={section === 'review'} prepareVideo={prepareReviewVideo} /></SectionLoader></div>}
 
         {canEdit && section === 'notes' && <section className="notes-page">
           <header><span className="page-kicker">Monthly creative record</span><h1>{calendar.label} Notes</h1><p>Notes are private, attached to this feed direction and saved automatically.</p></header>

@@ -1,15 +1,17 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
-import { ArrowUpRight, FileText, LockKeyhole, Paperclip, Reply, Send, X } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react';
+import { ArrowDown, ArrowUpRight, FileText, LockKeyhole, Paperclip, RefreshCw, Reply, Send, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ChatContentMedia, formatFileSize, SharedFiles } from '@/components/chat-media';
 import { ChatAvatar, ChatProfileEditor, useChatProfiles, type ChatProfiles } from '@/components/chat-profiles';
 import { calendarToday } from '@/lib/calendar-today';
+import { storyDate } from '@/lib/stories';
+import { prependChatHistory, refreshChatHistory, type ChatPage } from '@/lib/chat-history';
 import { CHAT_ENDPOINT as endpoint, CHAT_NAMES, CONTENT_LABEL, MAX_CHAT_BYTES, MAX_CHAT_FILES, formatChatFrame, sendChatText, uploadChatMessage, type ChatAttachment, type ChatContent, type ChatContext, type ChatPeer, type ChatRole, type ContentRef } from '@/lib/team-chat';
 import type { ChatUnread } from '@/lib/use-chat-alerts';
 import './team-chat.css';
 
 type Message = { id: number; sender: ChatRole; body: string; createdAt: number; content: ChatContent | null; replyTo: number | null; attachments?: ChatAttachment[] };
-type Page = { messages: Message[]; before: number | null };
+type Page = ChatPage<Message>;
 const dateLabel = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Tirane' });
 const formatDay = (day: string) => dateLabel.format(new Date(day + 'T12:00:00Z'));
@@ -30,18 +32,37 @@ function MessageText({ body }: { body: string }) {
 
 const replyText = (message: Message) => message.body || message.attachments?.[0]?.name || 'Attachment';
 
+function ChatLoading({ children }: { children: string }) {
+  return <span className="chat-loading-status" role="status">
+    <span className="chat-loading-dots" aria-hidden="true"><i /><i /><i /></span>{children}
+  </span>;
+}
+
+function ChatOpening() {
+  return <div className="chat-opening">
+    <ChatLoading>Opening conversation…</ChatLoading>
+    <div className="chat-skeleton" aria-hidden="true">
+      <div><i /><span><b /><b /></span></div>
+      <div><i /><span><b /><b /></span></div>
+      <div><i /><span><b /><b /></span></div>
+    </div>
+  </div>;
+}
+
 function Room({ token, role, peer, today, onOpen, body, setBody, markRead, profiles }: {
   token: string; role: ChatRole; peer: ChatPeer; today: string;
   onOpen: (ref: ContentRef) => void; body: string; setBody: (value: string) => void;
   markRead: (peer: ChatPeer, id: number) => void;
   profiles: ChatProfiles;
 }) {
-  const [recent, setRecent] = useState<Message[]>([]);
-  const [older, setOlder] = useState<Message[]>([]);
-  const [before, setBefore] = useState<number | null>(null);
+  const [history, setHistory] = useState<Page>({ messages: [], before: null });
+  const { messages, before } = history;
   const [hasLoaded, setHasLoaded] = useState(false);
   const [paging, setPaging] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [awayFromLatest, setAwayFromLatest] = useState(false);
   const [readError, setReadError] = useState('');
+  const [historyError, setHistoryError] = useState('');
   const [sendError, setSendError] = useState('');
   const [sending, setSending] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
@@ -49,14 +70,15 @@ function Room({ token, role, peer, today, onOpen, body, setBody, markRead, profi
   const [dragging, setDragging] = useState(false);
   const [reply, setReply] = useState<Message | null>(null);
   const revision = useRef(0);
-  const paged = useRef(false);
   const controller = useRef<AbortController | null>(null);
+  const earlierRequest = useRef<AbortController | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const chooser = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
   const scrollToEnd = useRef(true);
-  const previousHeight = useRef<number | null>(null);
+  const scrollAnchor = useRef<{ id: string; top: number } | null>(null);
+  const committedCursor = useRef(before);
   const clientId = useRef<string | null>(null);
   const hasMessage = Boolean(body.trim() || files.length);
 
@@ -88,25 +110,32 @@ function Room({ token, role, peer, today, onOpen, body, setBody, markRead, profi
     return response.json();
   }, [peer, token]);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (explicit = false) => {
+    if (!explicit && controller.current) return;
     controller.current?.abort();
     const request = new AbortController();
     controller.current = request;
     const version = ++revision.current;
+    const indicator = window.setTimeout(() => setRefreshing(true), explicit ? 0 : 280);
     try {
       const page = await fetchPage(null, request.signal);
       if (version !== revision.current) return;
       const pane = scroller.current;
-      if (!pane || pane.scrollHeight - pane.scrollTop - pane.clientHeight < 85) scrollToEnd.current = true;
-      setRecent(page.messages);
+      const nearEnd = !pane || pane.scrollHeight - pane.scrollTop - pane.clientHeight < 85;
+      if (nearEnd) scrollToEnd.current = true;
+      setHistory(current => refreshChatHistory(current, page));
       const latest = page.messages.at(-1);
-      if (!document.hidden && latest) markRead(peer, latest.id);
-      if (!paged.current) setBefore(page.before);
+      if (!document.hidden && latest && (nearEnd || scrollToEnd.current)) markRead(peer, latest.id);
       setReadError('');
     } catch {
       if (version === revision.current && !request.signal.aborted) setReadError('Could not load this conversation.');
     } finally {
-      if (version === revision.current) setHasLoaded(true);
+      window.clearTimeout(indicator);
+      if (version === revision.current) {
+        controller.current = null;
+        setHasLoaded(true);
+        setRefreshing(false);
+      }
     }
   }, [fetchPage, markRead, peer]);
 
@@ -115,41 +144,78 @@ function Room({ token, role, peer, today, onOpen, body, setBody, markRead, profi
     const check = () => { if (!document.hidden) void refresh(); };
     const timer = window.setInterval(check, 5000);
     document.addEventListener('visibilitychange', check);
-    return () => { revision.current++; controller.current?.abort(); window.clearInterval(timer); document.removeEventListener('visibilitychange', check); };
+    return () => {
+      revision.current++;
+      controller.current?.abort();
+      controller.current = null;
+      earlierRequest.current?.abort();
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', check);
+    };
   }, [refresh]);
 
-  const messages = [...new Map([...older, ...recent].map(item => [item.id, item])).values()].sort((a, b) => a.id - b.id);
-  const messageById = new Map(messages.map(message => [message.id, message]));
-  const days = new Map<string, Message[]>();
-  for (const message of messages) {
-    const day = calendarToday(new Date(message.createdAt));
-    const existing = days.get(day);
-    if (existing) existing.push(message);
-    else days.set(day, [message]);
-  }
+  const messageById = useMemo(() => new Map(messages.map(message => [message.id, message])), [messages]);
+  const days = useMemo(() => {
+    const groups = new Map<string, Message[]>();
+    for (const message of messages) {
+      const day = calendarToday(new Date(message.createdAt));
+      const existing = groups.get(day);
+      if (existing) existing.push(message);
+      else groups.set(day, [message]);
+    }
+    return groups;
+  }, [messages]);
+  const yesterday = storyDate(today, -1);
 
   useLayoutEffect(() => {
+    committedCursor.current = before;
     const pane = scroller.current;
     if (!pane) return;
-    if (previousHeight.current !== null) {
-      pane.scrollTop += pane.scrollHeight - previousHeight.current;
-      previousHeight.current = null;
+    if (scrollAnchor.current) {
+      const { id, top } = scrollAnchor.current;
+      const row = pane.querySelector(`[data-chat-message="${id}"]`);
+      if (row) pane.scrollTop += row.getBoundingClientRect().top - top;
+      scrollAnchor.current = null;
       scrollToEnd.current = false;
     } else if (scrollToEnd.current) { pane.scrollTop = pane.scrollHeight; scrollToEnd.current = false; }
-  }, [recent, older]);
+    setAwayFromLatest(pane.scrollHeight - pane.scrollTop - pane.clientHeight >= 85);
+  }, [before, history]);
 
   async function loadEarlier() {
-    if (!before || paging) return;
+    if (!before || earlierRequest.current) return;
+    const request = new AbortController();
+    earlierRequest.current = request;
     setPaging(true);
+    setHistoryError('');
     try {
-      const page = await fetchPage(before);
-      previousHeight.current = scroller.current?.scrollHeight ?? null;
-      paged.current = true;
-      setOlder(current => [...page.messages, ...current]);
-      setBefore(page.before);
-      setReadError('');
-    } catch { setReadError('Could not load earlier messages.'); }
-    finally { setPaging(false); }
+      const page = await fetchPage(before, request.signal);
+      if (request.signal.aborted || committedCursor.current !== before) return;
+      const pane = scroller.current;
+      if (pane) {
+        const edge = pane.getBoundingClientRect().top;
+        const anchor = Array.from(pane.querySelectorAll<HTMLElement>('[data-chat-message]')).find(row => row.getBoundingClientRect().bottom > edge);
+        if (anchor) scrollAnchor.current = { id: anchor.dataset.chatMessage!, top: anchor.getBoundingClientRect().top };
+      }
+      setHistory(current => prependChatHistory(current, page, before));
+    } catch { if (!request.signal.aborted) setHistoryError('Could not load earlier messages.'); }
+    finally { earlierRequest.current = null; if (!request.signal.aborted) setPaging(false); }
+  }
+
+  function onHistoryScroll() {
+    const pane = scroller.current;
+    if (!pane) return;
+    const away = pane.scrollHeight - pane.scrollTop - pane.clientHeight >= 85;
+    setAwayFromLatest(away);
+    const latest = messages.at(-1);
+    if (!away && !document.hidden && latest) markRead(peer, latest.id);
+    if (away && pane.scrollTop < 72 && !historyError) void loadEarlier();
+  }
+
+  function jumpToLatest() {
+    const pane = scroller.current;
+    if (!pane) return;
+    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+    pane.scrollTo({ top: pane.scrollHeight, behavior });
   }
 
   async function send(event: FormEvent) {
@@ -169,7 +235,7 @@ function Room({ token, role, peer, today, onOpen, body, setBody, markRead, profi
       setFiles([]);
       setReply(null);
       scrollToEnd.current = true;
-      await refresh();
+      await refresh(true);
       input.current?.focus();
     } catch (error) { setSendError(error instanceof Error ? error.message : 'Could not send your message.'); }
     finally { setSending(false); setProgress(null); }
@@ -183,18 +249,31 @@ function Room({ token, role, peer, today, onOpen, body, setBody, markRead, profi
     <header className="chat-room-header">
       <div className="chat-room-identity"><ChatAvatar profile={peer} profiles={profiles} /><div><h2>{peer === 'team' ? 'Ysabel team' : CHAT_NAMES[peer]}</h2>
         <p>{peer === 'team' ? 'Arber, Baton and Ereza' : <><LockKeyhole aria-hidden="true" />Private conversation</>}</p></div></div>
-      <span>Prishtina time</span>
+      <div className="chat-room-actions">
+        <span>Prishtina time</span>
+        <button type="button" className="chat-refresh" aria-label="Refresh conversation" title="Refresh conversation"
+          disabled={refreshing || !hasLoaded} data-refreshing={refreshing} onClick={() => void refresh(true)}>
+          <RefreshCw aria-hidden="true" />
+        </button>
+        {hasLoaded && refreshing && <span className="sr-only" role="status">Refreshing conversation…</span>}
+      </div>
     </header>
-    <div ref={scroller} className="chat-history" role="log" aria-label="Messages">
-      {before && <button type="button" className="chat-older" disabled={paging} onClick={() => void loadEarlier()}>{paging ? 'Loading…' : 'Earlier messages'}</button>}
-      {readError && <p className="chat-feedback" role="status">{readError} <button type="button" onClick={() => void refresh()}>Retry</button></p>}
-      {!readError && !messages.length && <div className="chat-empty"><ChatAvatar profile={peer} profiles={profiles} /><p>{hasLoaded ? 'Start the conversation' : 'Opening conversation…'}</p><time dateTime={today}>{formatDay(today)}</time></div>}
+    <div className="chat-history-pane">
+    <div ref={scroller} className="chat-history" role="log" aria-label="Messages" aria-busy={!hasLoaded} tabIndex={0} onScroll={onHistoryScroll}>
+      {before && <div className="chat-older-slot">
+        {paging ? <ChatLoading>Loading earlier messages…</ChatLoading>
+          : <button type="button" className="chat-older" onClick={() => void loadEarlier()}>{historyError ? 'Retry earlier messages' : 'Earlier messages'}</button>}
+        {historyError && <p className="chat-feedback" role="status">{historyError}</p>}
+      </div>}
+      {readError && <p className="chat-feedback" role="status">{readError} <button type="button" onClick={() => void refresh(true)}>Retry</button></p>}
+      {!hasLoaded && <ChatOpening />}
+      {hasLoaded && !readError && !messages.length && !before && <div className="chat-empty"><ChatAvatar profile={peer} profiles={profiles} /><p>Start the conversation</p></div>}
       {Array.from(days).map(([day, entries]) => <section key={day} className="chat-day" aria-label={formatDay(day)}>
-        <h3>{day === today ? 'Today · ' : ''}<time dateTime={day}>{formatDay(day)}</time></h3>
+        <h3 className="chat-day-divider"><span data-today={day === today}>{day === today ? 'Today · ' : day === yesterday ? 'Yesterday · ' : ''}<time dateTime={day}>{formatDay(day)}</time></span></h3>
         {entries.map(message => {
           const parent = message.replyTo ? messageById.get(message.replyTo) : undefined;
           const mine = message.sender === role;
-          return <div key={message.id} className={'chat-message-row' + (mine ? ' is-mine' : '')}>
+          return <div key={message.id} data-chat-message={message.id} className={'chat-message-row' + (mine ? ' is-mine' : '')}>
             <ChatAvatar profile={message.sender} profiles={profiles} />
             <article className="chat-message" data-sender={message.sender}>
             <div className="chat-message-details"><strong>{mine ? 'You' : CHAT_NAMES[message.sender]}</strong><time dateTime={new Date(message.createdAt).toISOString()}>{clock.format(message.createdAt)}</time></div>
@@ -212,6 +291,8 @@ function Room({ token, role, peer, today, onOpen, body, setBody, markRead, profi
           </div>;
         })}
       </section>)}
+    </div>
+    {awayFromLatest && <button type="button" className="chat-latest" onClick={jumpToLatest}><ArrowDown aria-hidden="true" />Latest messages</button>}
     </div>
     <form className="chat-compose" onSubmit={send}>
       {reply && <div className="chat-compose-context"><span><small>Reply to {reply.sender === role ? 'you' : CHAT_NAMES[reply.sender]}</small><strong>{replyText(reply)}</strong></span><button type="button" disabled={sending} aria-label="Cancel reply" onClick={() => { setReply(null); clientId.current = null; }}><X aria-hidden="true" /></button></div>}

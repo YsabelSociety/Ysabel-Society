@@ -46,6 +46,7 @@
 .chat-conversations button:not([aria-pressed="true"]):hover { background: #edeee6; }
 .chat-conversations button:focus-visible { outline-offset: 1px; }
 .chat-conversations .chat-avatar { --avatar-size: 35px; }
+.chat-unread { display: inline-grid; place-items: center; flex-shrink: 0; min-width: 19px; height: 19px; margin-left: auto; padding-inline: 4px; border-radius: 10px; background: #3a553c; color: #fff; font-size: 10px; font-weight: 650; }
 .chat-room { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; min-width: 0; }
 .chat-room-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px clamp(12px, 3vw, 28px); border-bottom: 1px solid #e3e4da; }
 .chat-room-identity { display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -136,6 +137,7 @@ button.chat-context-link:hover { background: #d6e1d1; cursor: pointer; }
   .chat-conversations { display: flex; gap: 4px; padding: 5px; border-right: 0; border-bottom: 1px solid #e3e4da; }
   .chat-conversations button { justify-content: center; flex: 1; min-height: 46px; gap: 6px; padding: 5px 3px; font-size: 12px; }
   .chat-conversations .chat-avatar { --avatar-size: 28px; }
+  .chat-unread { margin-left: 0; }
   .chat-room-header { padding-block: 7px; }
   .chat-room-identity .chat-avatar { --avatar-size: 36px; }
   .chat-room-header > span { font-size: 11px; }

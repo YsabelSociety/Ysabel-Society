@@ -1,6 +1,7 @@
 export type ChatRole = 'admin' | 'viewer' | 'ereza';
 export type ChatPeer = ChatRole | 'team';
-export type ContentRef = { kind: 'post' | 'story' | 'review'; scope: string; id: string };
+export type ChatAnchor = { slideId?: string; atMs?: number };
+export type ContentRef = { kind: 'post' | 'story' | 'review'; scope: string; id: string; anchor?: ChatAnchor };
 export type ChatContext = ContentRef & { title: string; date: string | null; time?: string };
 export type ChatMedia = { id: string; video: boolean; publicPath?: string };
 export type ChatContent = ChatContext & { available: boolean; media?: ChatMedia[] };
@@ -30,3 +31,29 @@ export function uploadChatMessage(token: string, message: string, files: File[],
 }
 export const CHAT_NAMES: Record<ChatPeer, string> = { team: 'Team', admin: 'Arber', viewer: 'Baton', ereza: 'Ereza' };
 export const CONTENT_LABEL: Record<ContentRef['kind'], string> = { post: 'Instagram post', story: 'Instagram story', review: 'Ereza Story / Reel' };
+
+export function chatFrame(video?: HTMLVideoElement | null) {
+  if (!video) return undefined;
+  video.pause();
+  return Number.isFinite(video.currentTime) ? Math.round(video.currentTime * 1000) : undefined;
+}
+
+export function seekChatFrame(video: HTMLVideoElement, atMs?: number) {
+  if (atMs === undefined) return;
+  const seconds = atMs / 1000;
+  video.currentTime = Number.isFinite(video.duration) ? Math.min(seconds, video.duration) : seconds;
+}
+
+export function formatChatFrame(atMs: number) {
+  const seconds = Math.floor(atMs / 1000);
+  const fraction = Math.floor(atMs % 1000 / 100);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}.${fraction}`;
+}
+
+export async function sendChatText(token: string, message: string) {
+  const response = await fetch(CHAT_ENDPOINT, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: message });
+  if (!response.ok) {
+    const result = await response.json().catch(() => null);
+    throw new Error(result?.error || 'Could not send your message. Try again.');
+  }
+}

@@ -937,6 +937,19 @@ article.selected .library-selection-mark { border-color: #1d3428; background: #1
 }
 .post-chat-reply { display: flex; justify-content: end; padding: 8px 12px; border-top: 1px solid #e4e6de; }
 .ereza-review-reply { justify-self: end; }
+.rail-icon { position: relative; }
+.rail-chat-badge { position: absolute; top: -3px; right: -4px; display: grid; place-items: center; min-width: 16px; height: 16px; padding-inline: 3px; border-radius: 10px; background: #e6ebd9; color: #2e452d; font: 650 10px/1 var(--font-sans), sans-serif; }
+.rail-link.active .rail-chat-badge { color: #fff; background: #4b6546; }
+.workspace-chat-alert { position: fixed; z-index: 100; top: 16px; right: 16px; display: flex; align-items: center; gap: 4px; max-width: calc(100vw - 24px); padding: 4px; border: 1px solid #cedac9; border-radius: 8px; background: #f4f7ed; color: #304832; box-shadow: 0 8px 24px #2638241c; animation: workspace-chat-alert-in .18s ease-out both; }
+.workspace-chat-alert button { cursor: pointer; pointer-events: auto; }
+.workspace-chat-alert-open { display: flex; gap: 9px; align-items: center; min-height: 44px; padding: 5px 8px; text-align: left; }
+.workspace-chat-alert-open span { display: grid; }
+.workspace-chat-alert-open small { color: #53674f; }
+.workspace-chat-alert svg { flex: 0 0 auto; width: 17px; }
+.workspace-chat-alert-close { display: grid; place-items: center; width: 34px; height: 36px; border-radius: 5px; }
+.workspace-chat-alert-close:hover { background: #e5ece0; }
+@keyframes workspace-chat-alert-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .workspace-chat-alert { animation: none; } }
 .rail-more-menu[data-slot="dropdown-menu-content"] { width: min(248px, calc(100vw - 24px)); padding: 5px; border: 1px solid #d8dbce; background: #f7f6f0; color: #303b2f; border-radius: 9px; }
 .rail-more-menu [role="menuitem"] { min-height: 44px; gap: 10px; padding: 8px 11px; font-size: 13px; }
 .rail-more-menu [aria-current="page"] { background: #e6eadf; }

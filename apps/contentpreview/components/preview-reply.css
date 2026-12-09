@@ -1,0 +1,29 @@
+.preview-reply {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  padding: 11px 14px;
+  border-top: 1px solid #d8ded0;
+  background: #f8f8f1;
+  color: #303e32;
+  font-size: 13px;
+}
+.preview-reply header, .preview-reply-input, .preview-reply-sent { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.preview-reply header button { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 4px; cursor: pointer; }
+.preview-reply header button:hover { background: #e4ebde; }
+.preview-reply header svg, .preview-reply-sent svg { width: 16px; }
+.preview-reply label { display: flex; align-items: center; gap: 7px; }
+.preview-reply select, .preview-reply textarea { border: 1px solid #cfd8cc; border-radius: 5px; background: #fffefa; color: #303e32; padding: 6px 8px; font-size: 16px; }
+.preview-reply select { min-width: 100px; }
+.preview-reply textarea { flex: 1; min-width: 0; min-height: 50px; max-height: 100px; resize: vertical; }
+.preview-reply-input { align-items: flex-end; }
+.preview-reply-input button { flex-shrink: 0; min-height: 39px; }
+.preview-reply-sent p { display: flex; align-items: center; gap: 6px; }
+.preview-reply [role="alert"] { color: #8b4638; }
+.preview-reply :is(select, textarea, button):focus-visible { outline: 2px solid #5f7658; outline-offset: 2px; }
+.story-player-dialog:has(.preview-reply) { width: min(390px, calc(100vw - 24px), calc((100dvh - 220px) * .5625 + 60px)) !important; min-width: min(290px, calc(100vw - 24px)); }
+.story-player-dialog:has(.preview-reply) .story-player { max-height: calc(100dvh - 192px); }
+.story-player-dialog > .preview-reply { border-radius: 9px; }
+.ereza-review-dialog:has(.preview-reply) .ereza-review-player { height: min(44dvh, 460px); }
+.post-dialog:has(.preview-reply) { max-height: calc(100dvh - 18px); overflow-y: auto; }
+.post-dialog:has(.preview-reply) .post-media { max-height: min(55dvh, 640px); }

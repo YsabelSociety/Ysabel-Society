@@ -8,7 +8,8 @@ import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescript
 import { UploadProgress } from '@/components/upload-status';
 import { shortDate, storyDate, storyDayLabel, weekOf, weekTitle, STORY_DAYS } from '@/lib/stories';
 import { captureVideoCover } from '@/lib/video-cover';
-import type { ChatContext, ContentRef } from '@/lib/team-chat';
+import { chatFrame, seekChatFrame, type ChatRole, type ContentRef } from '@/lib/team-chat';
+import PreviewReply from '@/components/preview-reply';
 import './ereza-review.css';
 
 type ReviewFormat = 'Story' | 'Reel';
@@ -52,15 +53,17 @@ function ReviewCover({ id, eager = false }: { id: string; eager?: boolean }) {
   </span>;
 }
 
-function ReviewPlayer({ id, title }: { id: string; title: string }) {
+function ReviewPlayer({ id, title, token, role, startFrame }: { id: string; title: string; token: string; role: ChatRole; startFrame?: number }) {
   const player = useRef<HTMLVideoElement>(null);
-  const [started, setStarted] = useState(false);
+  const [started, setStarted] = useState(startFrame !== undefined);
+  const [reply, setReply] = useState<ContentRef | null>(null);
   const [error, setError] = useState('');
   const showError = () => setError('This video could not be played. Please try again.');
   return <>
     <div className="ereza-review-player">
       <video ref={player} src={reviewSource(id)} aria-label={title} aria-hidden={!started}
-        tabIndex={started ? 0 : -1} controls={started} playsInline preload="none"
+        tabIndex={started ? 0 : -1} controls={started} playsInline preload={startFrame === undefined ? 'none' : 'auto'}
+        onLoadedMetadata={event => seekChatFrame(event.currentTarget, startFrame)}
         onPlaying={() => { setStarted(true); setError(''); }} onError={showError} />
       {!started && <button type="button" className="ereza-review-play" aria-label={'Play ' + title} onClick={() => {
         setError('');
@@ -68,6 +71,11 @@ function ReviewPlayer({ id, title }: { id: string; title: string }) {
       }}><ReviewCover id={id} eager /></button>}
     </div>
     {error && <p className="ereza-review-error" role="alert">{error}</p>}
+    {reply ? <PreviewReply token={token} role={role} target={reply} onClose={() => setReply(null)} /> :
+      <Button variant="outline" className="ereza-review-reply" onClick={() => {
+        const atMs = started ? chatFrame(player.current) : undefined;
+        setReply({ kind: 'review', scope: '', id, anchor: atMs === undefined ? undefined : { atMs } });
+      }}><MessageCircle />Reply</Button>}
   </>;
 }
 
@@ -88,14 +96,15 @@ function sendPart(url: string, token: string, chunk: Blob, onProgress: (bytes: n
   });
 }
 
-export default function ErezaReview({ token, canUpload, active, today, prepareVideo, onReply, chatTarget, onTargetHandled }: {
+export default function ErezaReview({ token, canUpload, active, today, prepareVideo, role, chatTarget, onTargetHandled }: {
   token: string; canUpload: boolean; active: boolean; today: string; prepareVideo: (file: File) => Promise<File>;
-  onReply: (context: ChatContext) => void; chatTarget: ContentRef | null; onTargetHandled: () => void;
+  role: ChatRole; chatTarget: ContentRef | null; onTargetHandled: () => void;
 }) {
   const [videos, setVideos] = useState<Review[]>([]);
   const [schedule, setSchedule] = useState<ScheduleItem[]>([]);
   const [browsingWeek, setBrowsingWeek] = useState<'current' | 'next' | 'other'>('current');
   const [selected, setSelected] = useState<Review | null>(null);
+  const [startFrame, setStartFrame] = useState<number>();
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState('');
@@ -145,6 +154,7 @@ export default function ErezaReview({ token, canUpload, active, today, prepareVi
     if (clip) {
       const week = clip.plannedDate && weekOf(clip.plannedDate);
       setBrowsingWeek(week === currentWeek ? 'current' : week === storyDate(currentWeek, 7) ? 'next' : 'other');
+      setStartFrame(chatTarget.anchor?.atMs);
       setSelected(clip);
     } else setLoadError('This review video is no longer available.');
     onTargetHandled();
@@ -311,7 +321,7 @@ export default function ErezaReview({ token, canUpload, active, today, prepareVi
         <small>{plan.status}</small>
       </li>)}</ul>}
       {clips.length > 0 && <div className="ereza-review-row">{clips.map(video => <article className="ereza-review-tile" key={video.id}>
-        <button type="button" className="ereza-review-card" onClick={() => { if (video.expiresAt > Date.now()) setSelected(video); }}>
+        <button type="button" className="ereza-review-card" onClick={() => { if (video.expiresAt > Date.now()) { setStartFrame(undefined); setSelected(video); } }}>
           <ReviewCover id={video.id} /><strong>{video.title}</strong>
           <span><CalendarDays />{video.plannedDate ? `${video.format || 'Video'} · Planned ${postingLabel(video.plannedDate)}` : `Uploaded ${date.format(video.uploadedAt)}`}</span>
           <span><Clock3 />Expires {date.format(video.expiresAt)}</span>
@@ -355,11 +365,7 @@ export default function ErezaReview({ token, canUpload, active, today, prepareVi
     </AlertDialog>
     <Dialog open={Boolean(selected)} onOpenChange={open => { if (!open) setSelected(null); }}>
       {selected && <DialogContent className="ereza-review-dialog"><DialogHeader><DialogTitle>{selected.title}</DialogTitle><DialogDescription>{selected.plannedDate ? `${selected.format || 'Video'} · ${postingLabel(selected.plannedDate)} · ${formatWeek(selected.plannedDate)} · ` : ''}Expires {date.format(selected.expiresAt)}</DialogDescription></DialogHeader>
-        <ReviewPlayer key={selected.id} id={selected.id} title={selected.title} />
-        <Button variant="outline" className="ereza-review-reply" onClick={() => {
-          setSelected(null);
-          onReply({ kind: 'review', scope: '', id: selected.id, title: selected.title, date: selected.plannedDate ?? null });
-        }}><MessageCircle />Reply in Chat</Button>
+        <ReviewPlayer key={selected.id} id={selected.id} title={selected.title} token={token} role={role} startFrame={startFrame} />
       </DialogContent>}
     </Dialog>
   </section>;

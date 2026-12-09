@@ -3,7 +3,7 @@
 import {
   Archive, ArrowLeftRight, CalendarDays, CalendarHeart, Check, ChevronDown, ChevronLeft, ChevronRight,
   Compass, Copy, Download, Expand, Grid3X3, Heart, Home, Images, Maximize2, Menu,
-  MessageCircle, CirclePlay, MessagesSquare,
+  MessageCircle, CirclePlay, MessagesSquare, Bell,
   ListChecks, LockKeyhole, LogOut, Monitor, MoreHorizontal, Move, NotebookPen, Pause, Play, Plus, Redo2,
   RotateCcw, Search, Send, Settings, SlidersHorizontal, Smartphone, Sparkles, Trash2, Undo2,
   Upload, UserRound, Video, Volume2, VolumeX, X,
@@ -40,6 +40,7 @@ import MediaFileDrop from '@/components/media-file-drop';
 import VirtualMediaGrid from '@/components/virtual-media-grid';
 import SlideSequence from '@/components/slide-sequence';
 import CoverPicker from '@/components/cover-picker';
+import PreviewReply from '@/components/preview-reply';
 import { saveCoverChange } from '@/lib/carousel-cover';
 import { coverSize, dragCropPosition } from '@/lib/grid-framing';
 import { mediaRequestError, validatePublishMedia, type UploadTask } from '@/lib/media-transfer';
@@ -54,7 +55,8 @@ import { storyWeekLoader } from '@/lib/story-week-loader';
 import { weekOf } from '@/lib/stories';
 import { calendarDays, shiftMonth, validMonth } from '@/lib/ereza-planning';
 import { calendarToday, useCalendarToday } from '@/lib/calendar-today';
-import type { ChatContext, ContentRef } from '@/lib/team-chat';
+import { CHAT_NAMES, chatFrame, seekChatFrame, type ChatAnchor, type ChatPeer, type ContentRef } from '@/lib/team-chat';
+import { useChatAlerts } from '@/lib/use-chat-alerts';
 import { FEED_SIZE, emptyFeed, readStoredFeed, readStoredFeedRows, workspacePayload, writeStoredFeed } from '@/lib/feed-layout';
 
 const loadOccasions = () => import('@/components/occasions-calendar');
@@ -634,7 +636,7 @@ function BrandAvatar({ size = 'md' }: { size?: 'sm' | 'md' | 'lg' | 'xl' }) {
   return <span className={'brand-avatar brand-avatar--' + size}><img src="/contentpreview-app/ysabel-instagram-profile.jpg" alt="Ysabel Society official Instagram profile" /></span>;
 }
 
-export function WorkspaceNavigation({ section, onNavigate, role = 'admin' }: { section: Section; onNavigate: (section: Section) => void; role?: UserRole }) {
+export function WorkspaceNavigation({ section, onNavigate, role = 'admin', unread = 0 }: { section: Section; onNavigate: (section: Section) => void; role?: UserRole; unread?: number }) {
   const navItems: { label: string; value: Section; icon: typeof Grid3X3; mobileLabel?: string }[] = [
     { label: 'Instagram Grid', value: 'feed', icon: Grid3X3, mobileLabel: 'Grid' }, { label: 'Instagram Stories', value: 'stories', icon: CirclePlay, mobileLabel: 'Stories' }, { label: 'Media Library', value: 'media', icon: Images, mobileLabel: 'Library' },
     { label: 'Occasions', value: 'occasions', icon: CalendarHeart }, { label: 'Notes', value: 'notes', icon: NotebookPen, mobileLabel: 'Notes' },
@@ -670,10 +672,10 @@ export function WorkspaceNavigation({ section, onNavigate, role = 'admin' }: { s
             onFocus={() => preloadSection(value)}
             onClick={() => navigate(value)}
             aria-current={section === value ? 'page' : undefined}
-            aria-label={label}
+            aria-label={value === 'chat' && unread ? `${label}, ${unread} unread messages` : label}
             title={label}
           >
-            <span className="rail-icon"><Icon aria-hidden="true" /></span>
+            <span className="rail-icon"><Icon aria-hidden="true" />{value === 'chat' && unread > 0 && <span className="rail-chat-badge" aria-hidden="true">{unread > 99 ? '99+' : unread}</span>}</span>
             <span className="rail-label">{label}</span>
             {mobileLabel && <span className="rail-mobile-label">{mobileLabel}</span>}
           </button>
@@ -760,16 +762,16 @@ const AssetVisual = memo(function AssetVisual({ asset, contain = false, original
   );
 });
 
-const CarouselVisual = memo(function CarouselVisual({ asset, assets, contain = false, defer = false, framing = false, reordering = false, instanceKey = asset.id, assetIndex, onActiveSlide }: { asset: Asset; assets: Asset[]; contain?: boolean; defer?: boolean; framing?: boolean; reordering?: boolean; instanceKey?: string; assetIndex?: ReadonlyMap<string, Asset>; onActiveSlide?: (postId: string, id: string) => void }) {
+const CarouselVisual = memo(function CarouselVisual({ asset, assets, contain = false, defer = false, framing = false, reordering = false, instanceKey = asset.id, assetIndex, onActiveSlide, startSlide }: { asset: Asset; assets: Asset[]; contain?: boolean; defer?: boolean; framing?: boolean; reordering?: boolean; instanceKey?: string; assetIndex?: ReadonlyMap<string, Asset>; onActiveSlide?: (postId: string, id: string) => void; startSlide?: string }) {
   const frame = useRef<HTMLDivElement>(null);
   const drag = useRef<{ pointerId: number; startX: number; startScroll: number; moved: boolean } | null>(null);
   const suppressClick = useRef(false);
-  const [active, setActive] = useState(0);
-  const activeRef = useRef(0);
-  activeRef.current = active;
-  const [hasNavigated, setHasNavigated] = useState(false);
   const byId = useMemo(() => assetIndex || new Map(assets.map((item) => [item.id, item])), [assetIndex, assets]);
   const slides = useMemo(() => [asset, ...(asset.slides || []).map((id) => byId.get(id)).filter(Boolean) as Asset[]], [asset, byId]);
+  const [active, setActive] = useState(() => Math.max(0, slides.findIndex(slide => slide.id === startSlide)));
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const [hasNavigated, setHasNavigated] = useState(false);
 
   useEffect(() => { if (active >= slides.length) setActive(Math.max(0, slides.length - 1)); }, [active, slides.length]);
   const activeId = slides[active]?.id || asset.id;
@@ -914,7 +916,7 @@ type FeedGridProps = {
   positions: (string | null)[]; assets: Asset[]; edit: boolean; scale?: 'phone' | 'desktop' | 'large' | 'mini';
   grayscale?: boolean; colorRhythm?: boolean; similarity?: boolean; exchangeFirst: number | null;
   dropTarget?: number | null;
-  onTile: (index: number, asset: Asset | null) => void; onDragStart: (source: DragSource) => void;
+  onTile: (index: number, asset: Asset | null, slideId?: string) => void; onDragStart: (source: DragSource) => void;
   onDragEnd: () => void;
   onPointerStart: (source: DragSource, pointer: { pointerId: number; x: number; y: number }) => void;
   onDrop: (index: number) => void; onDelete: (index: number) => void; onCrop: (asset: Asset) => void;
@@ -1012,7 +1014,7 @@ export function FeedGrid({
             <div
               className={'feed-tile ' + (asset ? 'feed-tile--filled' : 'feed-tile--empty') + (edit && asset ? (framing ? ' is-crop-editable' : swiping ? ' is-carousel-interactive' : ' is-post-draggable') : '') + (exchangeFirst === index ? ' is-exchange-selected' : '')}
               role={!asset && viewer ? 'img' : 'button'} tabIndex={!asset && viewer ? -1 : 0}
-              onKeyDown={event => { if (event.target !== event.currentTarget || framing) return; if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onTile(index, asset); } }}
+              onKeyDown={event => { if (event.target !== event.currentTarget || framing) return; if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onTile(index, asset, activeSlideId); } }}
               onDragStart={(event) => { if (edit) event.preventDefault(); }}
               onPointerDown={(event) => {
                 if (!edit || !asset || !event.isPrimary || event.button !== 0) return;
@@ -1029,7 +1031,7 @@ export function FeedGrid({
               onDragOver={(event) => { if (edit) { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; highlightDrop(event.currentTarget); } }}
               onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) clearDropHighlight(); }}
               onDrop={(event) => { event.preventDefault(); clearDropHighlight(); if (edit) onDrop(index); }}
-              onClick={() => { if (framing) return; if (suppressTileClick.current === index) { suppressTileClick.current = null; return; } onTile(index, asset); }}
+              onClick={() => { if (framing) return; if (suppressTileClick.current === index) { suppressTileClick.current = null; return; } onTile(index, asset, activeSlideId); }}
               aria-label={asset ? 'Open position ' + (index + 1) + ': ' + asset.name : (viewer ? 'Empty position ' : 'Add media to position ') + (index + 1)}
             >
               {asset ? <CarouselVisual key={asset.id} asset={asset} assets={assets} assetIndex={byId} defer={index >= 6} framing={framing} reordering={edit && !swiping} instanceKey={instanceKey} onActiveSlide={rememberActiveSlide} /> : !viewer && <span className="empty-add"><Plus /><small>Add media</small></span>}
@@ -1276,8 +1278,13 @@ export default function YsabelWorkspace() {
     return () => { window.clearTimeout(timer); document.removeEventListener('visibilitychange', visibility); };
   }, [loginEntering, workspaceReady, authState, entryDuration]);
   const [section, setSection] = useState<Section>('feed');
-  const [chatContext, setChatContext] = useState<ChatContext | null>(null);
+  const [chatPeer, setChatPeer] = useState<ChatPeer>('team');
+  const [postReply, setPostReply] = useState<ContentRef | null>(null);
+  const [postStart, setPostStart] = useState<ChatAnchor>();
+  const postMedia = useRef<HTMLDivElement>(null);
   const [chatTarget, setChatTarget] = useState<ContentRef | null>(null);
+  const chatAlerts = useChatAlerts(authToken, userRole, section === 'chat' ? chatPeer : null);
+  const unreadChat = Object.values(chatAlerts.unread).reduce((sum, count) => sum + count, 0);
   const [chatOpenError, setChatOpenError] = useState('');
   const clearChatTarget = useCallback(() => setChatTarget(null), []);
   const [storiesOpened, setStoriesOpened] = useState(false);
@@ -1617,7 +1624,7 @@ export default function YsabelWorkspace() {
     if (mediaDeletionInFlight.current) await persistenceQueue.current.catch(() => undefined);
     setMediaSelectMode(false); setMediaSelection([]); setMediaDeleteFeedback(null); deletedMediaIds.current.clear();
     setUserRole(null); setEdit(false); setSection('feed'); setSelectedId(null); setPostId(null); setGalleryPreviewId(null); setErezaOpened(false); setStoriesOpened(false);
-    setChatContext(null); setChatTarget(null); setChatOpenError('');
+    setChatPeer('team'); setChatTarget(null); setChatOpenError(''); setPostReply(null); setPostStart(undefined);
     setReviewOpened(false);
     workspaceLoader.clear();
     storyWeekLoader.clear();
@@ -1917,14 +1924,14 @@ export default function YsabelWorkspace() {
     return () => lifecycle.abort();
   }, [canEdit, activeBoardId, positions, rearrangeMode]);
 
-  const onTile = (index: number, asset: Asset | null) => {
+  const onTile = (index: number, asset: Asset | null, slideId?: string) => {
     if (!asset) { if (edit) setLibraryDockOpen(true); return; }
     if (edit) {
       if (exchangeMode) {
         if (exchangeFirst === null) setExchangeFirst(index);
         else { moveFeed(exchangeFirst, index, 'swap'); setExchangeFirst(null); }
       } else setSelectedId(asset.id);
-    } else setPostId(asset.id);
+    } else { setPostStart(slideId ? { slideId } : undefined); setPostReply(null); setPostId(asset.id); }
   };
 
   const applyDrop = (source: DragSource, target: number) => {
@@ -2274,9 +2281,10 @@ export default function YsabelWorkspace() {
     setSelectedId(null); setExchangeFirst(null); setAutoIndex(0); setPublishError('');
   };
 
-  const replyInChat = (context: ChatContext) => {
+  const openChat = (peer: ChatPeer) => {
     setChatOpenError('');
-    setChatContext(context);
+    setChatPeer(peer);
+    chatAlerts.dismiss();
     setSection('chat');
   };
 
@@ -2290,6 +2298,8 @@ export default function YsabelWorkspace() {
         return;
       }
       switchBoard(target.scope);
+      setPostStart(target.anchor);
+      setPostReply(null);
       setEdit(false);
       setPostId(target.id);
       setSection('feed');
@@ -2538,7 +2548,13 @@ export default function YsabelWorkspace() {
         <span className="mobile-brand-rule" aria-hidden="true" />
         <em>Content Preview</em>
       </div>
-      <WorkspaceNavigation section={section} role={userRole || 'viewer'} onNavigate={value => {
+      {chatAlerts.alert && <aside className="workspace-chat-alert" aria-label="Chat notification">
+        <button className="workspace-chat-alert-open" type="button" onClick={() => openChat(chatAlerts.alert!.peer)}>
+          <Bell aria-hidden="true" /><span role="status"><strong>New message from {CHAT_NAMES[chatAlerts.alert.sender]}</strong><small>{chatAlerts.alert.peer === 'team' ? 'Team chat' : 'Private chat'}</small></span>
+        </button>
+        <button className="workspace-chat-alert-close" type="button" aria-label="Dismiss message alert" onClick={chatAlerts.dismiss}><X /></button>
+      </aside>}
+      <WorkspaceNavigation section={section} role={userRole || 'viewer'} unread={unreadChat} onNavigate={value => {
         if (!userRole || !canOpenSection(userRole, value)) return;
         if (value === 'stories' && !storiesOpened) {
           storyWeekLoader.prime(weekOf(), authToken);
@@ -2678,9 +2694,9 @@ export default function YsabelWorkspace() {
           </div>
         )}
 
-        {(storiesOpened || section === 'stories') && <div style={{ display: section === 'stories' ? 'block' : 'none', minHeight: 0, flex: 1, overflow: 'auto' }}><SectionLoader><InstagramStories key={authToken} assets={assets} token={authToken} canEdit={canEdit} mobile={mobilePreviewOnly} onUpload={() => fileInput.current?.click()} onFiles={uploadDroppedFiles} onReply={replyInChat} chatTarget={chatTarget} onTargetHandled={clearChatTarget} /></SectionLoader></div>}
-        {section === 'chat' && userRole && <SectionLoader><TeamChat key={authToken} token={authToken} role={userRole} today={today} context={chatContext}
-          clearContext={() => setChatContext(current => current === chatContext ? null : current)} onOpen={openChatContent} openError={chatOpenError} /></SectionLoader>}
+        {(storiesOpened || section === 'stories') && <div style={{ display: section === 'stories' ? 'block' : 'none', minHeight: 0, flex: 1, overflow: 'auto' }}><SectionLoader><InstagramStories key={authToken} assets={assets} token={authToken} canEdit={canEdit} mobile={mobilePreviewOnly} onUpload={() => fileInput.current?.click()} onFiles={uploadDroppedFiles} chatTarget={chatTarget} onTargetHandled={clearChatTarget} /></SectionLoader></div>}
+        {section === 'chat' && userRole && <SectionLoader><TeamChat key={authToken} token={authToken} role={userRole} today={today}
+          onOpen={openChatContent} openError={chatOpenError} peer={chatPeer} onPeer={setChatPeer} unread={chatAlerts.unread} markRead={chatAlerts.markRead} /></SectionLoader>}
 
         {canEdit && section === 'media' && (
           <MediaFileDrop className="library-page" onFiles={uploadDroppedFiles}>
@@ -2839,7 +2855,7 @@ export default function YsabelWorkspace() {
 
         {canEdit && section === 'occasions' && <SectionLoader><OccasionsCalendar /></SectionLoader>}
         {(canEdit || userRole === 'ereza') && (erezaOpened || section === 'ereza') && <div style={{ display: section === 'ereza' ? 'grid' : 'none', minHeight: 0 }}><SectionLoader><ErezaPlanning token={authToken} isAdmin={canEdit} today={today} active={section === 'ereza'} /></SectionLoader></div>}
-        {userRole && (reviewOpened || section === 'review') && <div style={{ display: section === 'review' ? 'grid' : 'none', minHeight: 0 }}><SectionLoader><ErezaReview token={authToken} canUpload={userRole === 'ereza'} active={section === 'review'} today={today} prepareVideo={prepareReviewVideo} onReply={replyInChat} chatTarget={chatTarget} onTargetHandled={clearChatTarget} /></SectionLoader></div>}
+        {userRole && (reviewOpened || section === 'review') && <div style={{ display: section === 'review' ? 'grid' : 'none', minHeight: 0 }}><SectionLoader><ErezaReview token={authToken} canUpload={userRole === 'ereza'} active={section === 'review'} today={today} prepareVideo={prepareReviewVideo} role={userRole} chatTarget={chatTarget} onTargetHandled={clearChatTarget} /></SectionLoader></div>}
 
         {canEdit && section === 'notes' && <section className="notes-page">
           <header><span className="page-kicker">Monthly creative record</span><h1>{notesMonthLabel} Notes</h1><p>Daily notes and monthly overviews are saved automatically.</p></header>
@@ -2903,10 +2919,45 @@ export default function YsabelWorkspace() {
           onClose={() => setGalleryPreviewId(null)} onPrevious={() => next(-1)} onNext={() => next(1)}
           onDetails={() => { setGalleryPreviewId(null); setSelectedId(asset.id); setEdit(true); }} />;
       })()}
-      <Dialog open={Boolean(postAsset)} onOpenChange={(open) => !open && setPostId(null)}><DialogContent className="post-dialog" showCloseButton><DialogHeader className="sr-only"><DialogTitle>Instagram post preview</DialogTitle><DialogDescription>Preview of the selected planned Instagram post.</DialogDescription></DialogHeader>{postAsset && <div className="post-layout"><div className="post-media"><CarouselVisual key={postAsset.id} asset={postAsset} assets={displayAssets} contain /></div><div className="post-copy-panel"><header><BrandAvatar size="sm" /><span><strong>{instagramProfile.username}</strong><small>{instagramProfile.location}</small></span><MoreHorizontal /></header><div className="post-caption"><BrandAvatar size="sm" /><p><strong>{instagramProfile.username}</strong> {postAsset.caption || 'A study in taste, art and rhythm.'}</p></div><div className="post-actions"><span><Heart /><MessageCircle /><Send /></span><Download /></div><strong className="likes">Liked by the Ysabel Society team</strong><small className="post-date">{postAsset.plannedDate ? new Date(postAsset.plannedDate + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric' }) : 'Date not assigned'}</small></div></div>}{postAsset && !presentation && !edit && publishedSnapshot?.positions.includes(postAsset.id) && <div className="post-chat-reply"><Button variant="outline" onClick={() => {
-        replyInChat({ kind: 'post', scope: activeBoardId, id: postAsset.id, title: 'Post ' + String(publishedSnapshot.positions.indexOf(postAsset.id) + 1).padStart(2, '0') + ' · ' + (activeBoard?.name || 'Instagram feed'), date: postAsset.plannedDate });
-        setPostId(null);
-      }}><MessageCircle />Reply in Chat</Button></div>}{postAsset && canEdit && !presentation && <div className="post-edit-cover"><span>Change only the cover. Keep the rest of your carousel.</span><Button variant="outline" onClick={() => { const id = postAsset.id; setPostId(null); setEdit(true); setSection('feed'); if (positions.includes(id) && byId.has(id)) { setSelectedId(id); setOpenCoverForId(id); } }}>{positions.includes(postAsset.id) ? 'Change cover' : 'Edit current draft'}</Button></div>}</DialogContent></Dialog>
+      <Dialog open={Boolean(postAsset)} onOpenChange={open => {
+        if (!open) { setPostId(null); setPostReply(null); setPostStart(undefined); }
+      }}>
+        <DialogContent className="post-dialog" showCloseButton>
+          <DialogHeader className="sr-only"><DialogTitle>Instagram post preview</DialogTitle><DialogDescription>Preview of the selected planned Instagram post.</DialogDescription></DialogHeader>
+          {postAsset && <>
+            <div className="post-layout">
+              <div className="post-media" ref={postMedia} onLoadedMetadataCapture={event => {
+                const target = event.target;
+                if (!(target instanceof HTMLVideoElement) || postStart?.atMs === undefined) return;
+                const slide = target.closest<HTMLElement>('[data-slide-id]')?.dataset.slideId || postAsset.id;
+                if (!postStart.slideId || postStart.slideId === slide) seekChatFrame(target, postStart.atMs);
+              }}>
+                <CarouselVisual key={postAsset.id} asset={postAsset} assets={displayAssets} startSlide={postStart?.slideId} contain />
+              </div>
+              <div className="post-copy-panel">
+                <header><BrandAvatar size="sm" /><span><strong>{instagramProfile.username}</strong><small>{instagramProfile.location}</small></span><MoreHorizontal /></header>
+                <div className="post-caption"><BrandAvatar size="sm" /><p><strong>{instagramProfile.username}</strong> {postAsset.caption || 'A study in taste, art and rhythm.'}</p></div>
+                <div className="post-actions"><span><Heart /><MessageCircle /><Send /></span><Download /></div>
+                <strong className="likes">Liked by the Ysabel Society team</strong>
+                <small className="post-date">{postAsset.plannedDate ? new Date(postAsset.plannedDate + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric' }) : 'Date not assigned'}</small>
+              </div>
+            </div>
+            {postReply && userRole ? <PreviewReply token={authToken} role={userRole} target={postReply} slide={postReply.anchor?.slideId ? [postAsset.id, ...postAsset.slides].indexOf(postReply.anchor.slideId) + 1 : undefined} onClose={() => setPostReply(null)} />
+              : !presentation && !edit && publishedSnapshot?.positions.includes(postAsset.id) && <div className="post-chat-reply">
+                <Button variant="outline" onClick={() => {
+                  const stage = postMedia.current;
+                  const slideId = stage?.querySelector<HTMLElement>('[data-active-slide="true"]')?.dataset.slideId;
+                  const atMs = chatFrame(currentGridVideo(stage));
+                  setPostReply({ kind: 'post', scope: activeBoardId, id: postAsset.id, anchor: slideId || atMs !== undefined ? { slideId, atMs } : undefined });
+                }}><MessageCircle />Reply</Button>
+              </div>}
+            {canEdit && !presentation && !postReply && <div className="post-edit-cover">
+              <span>Change only the cover. Keep the rest of your carousel.</span>
+              <Button variant="outline" onClick={() => { const id = postAsset.id; setPostId(null); setEdit(true); setSection('feed'); if (positions.includes(id) && byId.has(id)) { setSelectedId(id); setOpenCoverForId(id); } }}>{positions.includes(postAsset.id) ? 'Change cover' : 'Edit current draft'}</Button>
+            </div>}
+          </>}
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={autoPreview} onOpenChange={setAutoPreview}><DialogContent className="auto-dialog" showCloseButton={false}><DialogHeader className="auto-head"><DialogTitle>Auto Preview</DialogTitle><DialogDescription>Cinematic sequence review · {activeBoard?.name}</DialogDescription></DialogHeader><div className="auto-stage">{(() => { const planned = displayPositions.filter(Boolean) as string[]; const asset = displayById.get(planned[autoIndex % Math.max(1, planned.length)]); return asset ? <CarouselVisual key={asset.id} asset={asset} assets={displayAssets} contain /> : <span>No planned media</span>; })()}</div><div className="auto-controls"><Button variant="ghost" size="icon" onClick={() => { const count = Math.max(1, displayPositions.filter(Boolean).length); setAutoIndex((autoIndex - 1 + count) % count); }}><ChevronLeft /></Button><Button className="auto-play" size="icon-lg" onClick={() => setAutoPlaying(!autoPlaying)}>{autoPlaying ? <Pause /> : <Play fill="currentColor" />}</Button><Button variant="ghost" size="icon" onClick={() => setAutoIndex((autoIndex + 1) % Math.max(1, displayPositions.filter(Boolean).length))}><ChevronRight /></Button><Select value={String(autoTiming)} onValueChange={(value) => setAutoTiming(Number(value))}><SelectTrigger size="sm"><SelectValue /></SelectTrigger><SelectContent>{[2,4,6].map((n) => <SelectItem key={n} value={String(n)}>{n} sec</SelectItem>)}</SelectContent></Select><Button variant="ghost" onClick={() => setAutoPreview(false)}>Close</Button></div></DialogContent></Dialog>
 

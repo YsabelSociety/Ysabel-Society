@@ -3,7 +3,8 @@ import { ArrowUpRight, FileText, LockKeyhole, Paperclip, Reply, Send, X } from '
 import { Button } from '@/components/ui/button';
 import { ChatContentMedia, formatFileSize, SharedFiles } from '@/components/chat-media';
 import { calendarToday } from '@/lib/calendar-today';
-import { CHAT_ENDPOINT as endpoint, CHAT_NAMES, CONTENT_LABEL, MAX_CHAT_BYTES, MAX_CHAT_FILES, uploadChatMessage, type ChatAttachment, type ChatContent, type ChatContext, type ChatPeer, type ChatRole, type ContentRef } from '@/lib/team-chat';
+import { CHAT_ENDPOINT as endpoint, CHAT_NAMES, CONTENT_LABEL, MAX_CHAT_BYTES, MAX_CHAT_FILES, formatChatFrame, sendChatText, uploadChatMessage, type ChatAttachment, type ChatContent, type ChatContext, type ChatPeer, type ChatRole, type ContentRef } from '@/lib/team-chat';
+import type { ChatUnread } from '@/lib/use-chat-alerts';
 import './team-chat.css';
 
 type Message = { id: number; sender: ChatRole; body: string; createdAt: number; content: ChatContent | null; replyTo: number | null; attachments?: ChatAttachment[] };
@@ -21,7 +22,9 @@ function ChatAvatar({ profile }: { profile: ChatPeer }) {
 }
 
 function ContextDetails({ content }: { content: ChatContext }) {
-  return <><small>{CONTENT_LABEL[content.kind]}{content.date && ' · ' + formatDay(content.date)}{content.time && ' · ' + content.time}</small><strong>{content.title}</strong></>;
+  const slide = 'media' in content ? (content as ChatContent).media?.findIndex(item => item.id === content.anchor?.slideId) : undefined;
+  return <><small>{CONTENT_LABEL[content.kind]}{content.date && ' · ' + formatDay(content.date)}{content.time && ' · ' + content.time}</small><strong>{content.title}</strong>
+    {content.anchor && <small>{slide !== undefined && slide >= 0 ? `Slide ${slide + 1}` : content.anchor.slideId ? 'Selected slide' : ''}{content.anchor.atMs !== undefined && `${content.anchor.slideId ? ' · ' : ''}${formatChatFrame(content.anchor.atMs)}`}</small>}</>;
 }
 
 function MessageText({ body }: { body: string }) {
@@ -34,9 +37,10 @@ function MessageText({ body }: { body: string }) {
 
 const replyText = (message: Message) => message.body || message.attachments?.[0]?.name || 'Attachment';
 
-function Room({ token, role, peer, today, context, clearContext, onOpen, body, setBody }: {
-  token: string; role: ChatRole; peer: ChatPeer; today: string; context: ChatContext | null;
-  clearContext: () => void; onOpen: (ref: ContentRef) => void; body: string; setBody: (value: string) => void;
+function Room({ token, role, peer, today, onOpen, body, setBody, markRead }: {
+  token: string; role: ChatRole; peer: ChatPeer; today: string;
+  onOpen: (ref: ContentRef) => void; body: string; setBody: (value: string) => void;
+  markRead: (peer: ChatPeer, id: number) => void;
 }) {
   const [recent, setRecent] = useState<Message[]>([]);
   const [older, setOlder] = useState<Message[]>([]);
@@ -60,7 +64,6 @@ function Room({ token, role, peer, today, context, clearContext, onOpen, body, s
   const scrollToEnd = useRef(true);
   const previousHeight = useRef<number | null>(null);
   const clientId = useRef<string | null>(null);
-  const storyUnavailable = context?.kind === 'story' && peer === 'ereza';
   const hasMessage = Boolean(body.trim() || files.length);
 
   function addFiles(incoming: File[]) {
@@ -102,6 +105,8 @@ function Room({ token, role, peer, today, context, clearContext, onOpen, body, s
       const pane = scroller.current;
       if (!pane || pane.scrollHeight - pane.scrollTop - pane.clientHeight < 85) scrollToEnd.current = true;
       setRecent(page.messages);
+      const latest = page.messages.at(-1);
+      if (!document.hidden && latest) markRead(peer, latest.id);
       if (!paged.current) setBefore(page.before);
       setReadError('');
     } catch {
@@ -109,7 +114,7 @@ function Room({ token, role, peer, today, context, clearContext, onOpen, body, s
     } finally {
       if (version === revision.current) setHasLoaded(true);
     }
-  }, [fetchPage]);
+  }, [fetchPage, markRead, peer]);
 
   useEffect(() => {
     void refresh();
@@ -155,27 +160,20 @@ function Room({ token, role, peer, today, context, clearContext, onOpen, body, s
 
   async function send(event: FormEvent) {
     event.preventDefault();
-    if (!hasMessage || sending || storyUnavailable) return;
+    if (!hasMessage || sending) return;
     clientId.current ||= crypto.randomUUID();
     setSending(true);
     setSendError('');
     try {
-      const payload = JSON.stringify({ chat: peer, body, clientId: clientId.current, content: reply || !context ? null : { kind: context.kind, scope: context.scope, id: context.id }, replyTo: reply?.id });
+      const payload = JSON.stringify({ chat: peer, body, clientId: clientId.current, replyTo: reply?.id });
       if (files.length) {
         setProgress(0);
         await uploadChatMessage(token, payload, files, setProgress);
-      } else {
-        const response = await fetch(endpoint, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: payload });
-        if (!response.ok) {
-          const result = await response.json().catch(() => null);
-          throw new Error(result?.error || 'Could not send your message. Try again.');
-        }
-      }
+      } else await sendChatText(token, payload);
       clientId.current = null;
       setBody('');
       setFiles([]);
       setReply(null);
-      if (context) clearContext();
       scrollToEnd.current = true;
       await refresh();
       input.current?.focus();
@@ -215,21 +213,20 @@ function Room({ token, role, peer, today, context, clearContext, onOpen, body, s
             </div>}
             {Boolean(message.attachments?.length) && <SharedFiles messageId={message.id} files={message.attachments!} />}
             {message.body && <MessageText body={message.body} />}
-            <button type="button" className="chat-reply" disabled={sending} onClick={() => { if (context) clearContext(); setReply(message); clientId.current = null; input.current?.focus(); }}><Reply aria-hidden="true" />Reply</button>
+            <button type="button" className="chat-reply" disabled={sending} onClick={() => { setReply(message); clientId.current = null; input.current?.focus(); }}><Reply aria-hidden="true" />Reply</button>
             </article>
           </div>;
         })}
       </section>)}
     </div>
     <form className="chat-compose" onSubmit={send}>
-      {context && <div className="chat-compose-context"><span><ContextDetails content={context} /></span><button type="button" disabled={sending} aria-label="Remove content from reply" onClick={() => { clearContext(); clientId.current = null; }}><X aria-hidden="true" /></button></div>}
       {reply && <div className="chat-compose-context"><span><small>Reply to {reply.sender === role ? 'you' : CHAT_NAMES[reply.sender]}</small><strong>{replyText(reply)}</strong></span><button type="button" disabled={sending} aria-label="Cancel reply" onClick={() => { setReply(null); clientId.current = null; }}><X aria-hidden="true" /></button></div>}
       {files.length > 0 && <ul className="chat-file-queue" aria-label="Files to send">{files.map((file, index) => <li key={index}>
         <FileText aria-hidden="true" /><span><strong>{file.name}</strong><small>{formatFileSize(file.size)}</small></span>
         <button type="button" disabled={sending} aria-label={'Remove ' + file.name} onClick={() => { clientId.current = null; setFiles(current => current.filter((_, position) => position !== index)); }}><X aria-hidden="true" /></button>
       </li>)}</ul>}
       {progress !== null && <div className="chat-upload-progress"><div><span role="status">{progress === 100 ? 'Saving message…' : 'Uploading attachments'}</span><span>{progress}%</span></div><progress aria-label="Attachment upload progress" value={progress} max={100} /></div>}
-      {(sendError || storyUnavailable) && <p className="chat-feedback" role="alert">{storyUnavailable ? 'Choose Team or Baton for an Instagram Stories reply.' : sendError}</p>}
+      {sendError && <p className="chat-feedback" role="alert">{sendError}</p>}
       <div className="chat-input-row">
         <input type="file" ref={chooser} multiple hidden onChange={event => { addFiles(Array.from(event.target.files || [])); event.target.value = ''; }} />
         <Button type="button" variant="outline" size="icon" disabled={sending} aria-label="Attach files" title="Attach files" onClick={() => chooser.current?.click()}><Paperclip aria-hidden="true" /></Button>
@@ -237,29 +234,29 @@ function Room({ token, role, peer, today, context, clearContext, onOpen, body, s
           onPaste={event => { const pasted = Array.from(event.clipboardData.files); if (pasted.length) { event.preventDefault(); addFiles(pasted); } }}
           onKeyDown={event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }}
           onChange={event => { setBody(event.target.value); clientId.current = null; }} />
-        <Button type="submit" disabled={!hasMessage || sending || storyUnavailable}><Send aria-hidden="true" />{sending ? 'Sending…' : 'Send'}</Button>
+        <Button type="submit" disabled={!hasMessage || sending}><Send aria-hidden="true" />{sending ? 'Sending…' : 'Send'}</Button>
       </div>
     </form>
     {dragging && <div className="chat-drop-overlay"><Paperclip aria-hidden="true" /><strong>Drop files to attach</strong><span>Up to 6 files · 40 MB total</span></div>}
   </section>;
 }
 
-export default function TeamChat({ token, role, today, context, clearContext, onOpen, openError }: {
-  token: string; role: ChatRole; today: string; context: ChatContext | null; clearContext: () => void; onOpen: (ref: ContentRef) => void;
+export default function TeamChat({ token, role, today, onOpen, openError, peer, onPeer, unread, markRead }: {
+  token: string; role: ChatRole; today: string; onOpen: (ref: ContentRef) => void;
   openError: string;
+  peer: ChatPeer; onPeer: (peer: ChatPeer) => void; unread: ChatUnread; markRead: (peer: ChatPeer, id: number) => void;
 }) {
-  const [peer, setPeer] = useState<ChatPeer>('team');
   const [drafts, setDrafts] = useState<Partial<Record<ChatPeer, string>>>({});
   const peers = (['team', 'admin', 'viewer', 'ereza'] as const).filter(item => item !== role);
   return <section className="team-chat">
     <header className="team-chat-title"><h1>Chat</h1>{openError && <p role="alert">{openError}</p>}</header>
     <div className="team-chat-layout">
       <nav className="chat-conversations" aria-label="Conversations">
-        {peers.map(item => <button key={item} type="button" aria-pressed={item === peer} onClick={() => setPeer(item)}>
-          <ChatAvatar profile={item} /><strong>{CHAT_NAMES[item]}</strong>
+        {peers.map(item => <button key={item} type="button" aria-pressed={item === peer} onClick={() => onPeer(item)}>
+          <ChatAvatar profile={item} /><strong>{CHAT_NAMES[item]}</strong>{Boolean(unread[item]) && <span className="chat-unread" aria-label={unread[item] + ' unread messages'}>{unread[item]! > 99 ? '99+' : unread[item]}</span>}
         </button>)}
       </nav>
-      <Room key={peer} token={token} role={role} peer={peer} today={today} context={context} clearContext={clearContext} onOpen={onOpen}
+      <Room key={peer} token={token} role={role} peer={peer} today={today} onOpen={onOpen} markRead={markRead}
         body={drafts[peer] || ''} setBody={value => setDrafts(current => ({ ...current, [peer]: value }))} />
     </div>
   </section>;

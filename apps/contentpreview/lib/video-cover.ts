@@ -1,4 +1,4 @@
-export function captureVideoCover(source: string, signal?: AbortSignal): Promise<Blob | null> {
+export function captureVideoCover(source: string, signal?: AbortSignal, seconds?: number): Promise<Blob | null> {
   if (signal?.aborted) return Promise.resolve(null);
 
   return new Promise(resolve => {
@@ -37,7 +37,9 @@ export function captureVideoCover(source: string, signal?: AbortSignal): Promise
     video.muted = true;
     video.playsInline = true;
     video.onloadedmetadata = () => {
-      target = Number.isFinite(video.duration) ? Math.min(0.8, video.duration * 0.15) : 0;
+      target = Number.isFinite(video.duration)
+        ? Math.min(Math.max(0, video.duration - 0.001), seconds ?? Math.min(0.8, video.duration * 0.15))
+        : (seconds ?? 0);
       try { video.currentTime = target; } catch { target = 0; }
       capture();
     };

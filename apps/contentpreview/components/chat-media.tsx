@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, Download, FileText, Image, Play } from 'lucide-react';
 import { useMediaVisibility } from '@/components/media-preview';
 import { captureVideoCover } from '@/lib/video-cover';
-import { CHAT_ENDPOINT, type ChatAttachment, type ChatContent } from '@/lib/team-chat';
+import { CHAT_ENDPOINT, seekChatFrame, type ChatAttachment, type ChatContent } from '@/lib/team-chat';
 
-function ChatVisual({ source, poster, video = false, fallbackFrame = false, label }: {
-  source: string; poster?: string; video?: boolean; fallbackFrame?: boolean; label: string;
+function ChatVisual({ source, poster, video = false, fallbackFrame = false, label, atMs }: {
+  source: string; poster?: string; video?: boolean; fallbackFrame?: boolean; label: string; atMs?: number;
 }) {
   const { ref, visible } = useMediaVisibility(true);
   const [seen, setSeen] = useState(false);
@@ -14,20 +14,20 @@ function ChatVisual({ source, poster, video = false, fallbackFrame = false, labe
   const [play, setPlay] = useState(false);
   useEffect(() => { if (visible) setSeen(true); }, [visible]);
   useEffect(() => {
-    if (!seen || !video || !fallbackFrame || (poster && !failed) || play) return;
+    if (!seen || !video || !fallbackFrame || (poster && !failed && atMs === undefined) || play) return;
     const controller = new AbortController();
     let url: string | undefined;
-    void captureVideoCover(source, controller.signal).then(blob => {
+    void captureVideoCover(source, controller.signal, atMs === undefined ? undefined : atMs / 1000).then(blob => {
       if (!blob || controller.signal.aborted) return;
       url = URL.createObjectURL(blob);
       setFrame(url);
     });
     return () => { controller.abort(); if (url) URL.revokeObjectURL(url); };
-  }, [seen, failed, fallbackFrame, play, poster, source, video]);
-  const image = failed || !poster ? (video ? frame : source) : poster;
+  }, [seen, failed, fallbackFrame, play, poster, source, video, atMs]);
+  const image = frame || (failed || !poster ? (video ? null : source) : poster);
   return <span className="chat-visual" ref={ref}>
     {video ? (play
-      ? <video src={source} controls autoPlay playsInline preload="metadata" aria-label={label} />
+      ? <video src={source} controls autoPlay playsInline preload="metadata" aria-label={label} onLoadedMetadata={event => seekChatFrame(event.currentTarget, atMs)} />
       : <button type="button" aria-label={'Play ' + label} onClick={() => setPlay(true)}>
         {seen && image && <img src={image} alt="" decoding="async" onError={() => setFailed(true)} />}
         <span className="chat-play"><Play fill="currentColor" aria-hidden="true" /></span>
@@ -36,20 +36,23 @@ function ChatVisual({ source, poster, video = false, fallbackFrame = false, labe
 }
 
 export function ChatContentMedia({ content }: { content: ChatContent }) {
-  const [slide, setSlide] = useState(0);
   const media = content.media || [];
-  const item = media[slide] || media[0];
+  const anchorIndex = media.findIndex(item => item.id === content.anchor?.slideId);
+  const [slide, setSlide] = useState<number | null>(null);
+  const position = Math.min(Math.max(0, slide ?? anchorIndex), media.length - 1);
+  const item = media[position];
   if (!content.available || !item) return null;
   const api = content.kind === 'review' ? 'ereza-review' : 'media';
   const source = item.publicPath ? '/contentpreview-app' + item.publicPath : `/contentpreview/api/${api}/${encodeURIComponent(item.id)}`;
   const variant = content.kind === 'review' ? 'poster' : 'thumbnail';
   const poster = item.publicPath ? (item.video ? undefined : source) : source + '?variant=' + variant;
   return <div className="chat-content-media">
-    <ChatVisual key={item.id} source={source} poster={poster} video={item.video} fallbackFrame label={content.title} />
+    <ChatVisual key={item.id} source={source} poster={poster} video={item.video} fallbackFrame label={content.title}
+      atMs={!content.anchor?.slideId || anchorIndex === position ? content.anchor?.atMs : undefined} />
     {media.length > 1 && <div className="chat-slides" aria-label="Post slides">
-      <button type="button" disabled={slide === 0} aria-label="Previous slide" onClick={() => setSlide(value => value - 1)}><ArrowLeft /></button>
-      <span>{slide + 1} / {media.length}</span>
-      <button type="button" disabled={slide >= media.length - 1} aria-label="Next slide" onClick={() => setSlide(value => value + 1)}><ArrowRight /></button>
+      <button type="button" disabled={position === 0} aria-label="Previous slide" onClick={() => setSlide(position - 1)}><ArrowLeft /></button>
+      <span>{position + 1} / {media.length}</span>
+      <button type="button" disabled={position >= media.length - 1} aria-label="Next slide" onClick={() => setSlide(position + 1)}><ArrowRight /></button>
     </div>}
   </div>;
 }

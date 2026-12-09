@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, Check, ChevronLeft, ChevronRight, CirclePlay, GripVertical, Images, Pause, Play, Plus, Trash2, Upload, X } from 'lucide-react';
+import { ArrowRight, Check, ChevronLeft, ChevronRight, CirclePlay, GripVertical, Images, MessageCircle, Pause, Play, Plus, Trash2, Upload, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -8,6 +8,7 @@ import MediaFileDrop from '@/components/media-file-drop';
 import { useCalendarToday } from '@/lib/calendar-today';
 import { groupStoriesByDay, moveStory, shortDate, STORY_DAYS, storyDate, storyDayLabel, weekOf, weekTitle, type StoryItem } from '@/lib/stories';
 import { storyWeekLoader, type StoryMediaAsset as Media, type StoryWeek as Week, type StoryWeekSummary as WeekSummary } from '@/lib/story-week-loader';
+import type { ChatContext, ContentRef } from '@/lib/team-chat';
 import './instagram-stories.css';
 import './story-day-layout.css';
 
@@ -57,7 +58,7 @@ function StoryAgenda({ days, weekStart, today, onPreview }: {
   })}</div>;
 }
 
-function StoryPlayer({ items, assetsById, start, date, dayName, nextDay, onClose }: {
+function StoryPlayer({ items, assetsById, start, date, dayName, nextDay, onClose, onReply }: {
   items: StoryItem[];
   assetsById: ReadonlyMap<string, Media>;
   start: number;
@@ -65,6 +66,7 @@ function StoryPlayer({ items, assetsById, start, date, dayName, nextDay, onClose
   dayName: string;
   nextDay?: { name: string; open: () => void };
   onClose: () => void;
+  onReply?: (story: StoryItem) => void;
 }) {
   const [index, setIndex] = useState(start);
   const [paused, setPaused] = useState(false);
@@ -122,6 +124,7 @@ function StoryPlayer({ items, assetsById, start, date, dayName, nextDay, onClose
         <div className="story-player-identity"><strong>ysabelsociety</strong><time>{date}{!finished && item.time ? ' · ' + item.time : ''}</time></div>
         <span>{index + 1} / {items.length}</span>
         {!finished && asset && !video(asset) && <button aria-label={paused ? 'Play stories' : 'Pause stories'} onClick={() => setPaused(!paused)}>{paused ? <Play /> : <Pause />}</button>}
+        {!finished && onReply && <button aria-label="Reply to this story in Chat" title="Reply in Chat" onClick={() => onReply(item)}><MessageCircle /></button>}
         <button aria-label="Close story preview" onClick={onClose}><X /></button>
       </header>
       {finished ? (
@@ -146,7 +149,10 @@ function StoryPlayer({ items, assetsById, start, date, dayName, nextDay, onClose
   </DialogContent></Dialog>;
 }
 
-export default function InstagramStories({ assets, token, canEdit, mobile, onUpload, onFiles }: { assets: Media[]; token: string; canEdit: boolean; mobile: boolean; onUpload: () => void; onFiles: (files: File[]) => void }) {
+export default function InstagramStories({ assets, token, canEdit, mobile, onUpload, onFiles, onReply, chatTarget, onTargetHandled }: {
+  assets: Media[]; token: string; canEdit: boolean; mobile: boolean; onUpload: () => void; onFiles: (files: File[]) => void;
+  onReply: (context: ChatContext) => void; chatTarget: ContentRef | null; onTargetHandled: () => void;
+}) {
   const today = useCalendarToday();
   const currentWeek = weekOf(today);
   const [week, setWeek] = useState<Week>(() => blankWeek(currentWeek)), [weeks, setWeeks] = useState<WeekSummary[]>([]);
@@ -172,16 +178,25 @@ export default function InstagramStories({ assets, token, canEdit, mobile, onUpl
     void task.then(() => { if (revision.current === version) { dirty.current = false; setSaveState('Saved'); setError(''); } }).catch(reason => { setSaveState('Not saved'); setError(reason.message); });
     return task;
   };
-  const loadWeek = async (value: string) => {
+  const loadWeek = async (value: string, storyId?: string) => {
     const id = ++loadingId.current; setLoading(true); setError('');
     try {
       await save();
       const data = await storyWeekLoader.load(value, token); if (id !== loadingId.current) return;
       latest.current = data.week; setWeek(data.week); setWeeks(data.weeks); setSelected(null); setDay(null); setPreview(null); dirty.current = false; setSaveState('Saved'); setEditing(canEdit && !data.week.published);
+      if (storyId) {
+        if (data.week.published?.items.some(item => item.id === storyId)) setPreview(storyId);
+        else setError('This story is no longer available.');
+      }
     } catch (reason) { setError((reason as Error).message); }
     finally { if (id === loadingId.current) setLoading(false); }
   };
   useEffect(() => { void loadWeek(currentWeek); return () => { loadingId.current++; window.clearTimeout(timer.current); }; }, [token]);
+  useEffect(() => {
+    if (chatTarget?.kind !== 'story') return;
+    void loadWeek(chatTarget.scope, chatTarget.id);
+    onTargetHandled();
+  }, [chatTarget]);
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => { if (dirty.current) { event.preventDefault(); event.returnValue = ''; } };
     window.addEventListener('beforeunload', warn); return () => window.removeEventListener('beforeunload', warn);
@@ -383,6 +398,10 @@ export default function InstagramStories({ assets, token, canEdit, mobile, onUpl
         dayName={previewGroup.name}
         nextDay={nextGroup ? { name: nextGroup.name, open: () => openDay(nextGroup) } : undefined}
         onClose={() => setPreview(null)}
+        onReply={editing ? undefined : item => {
+          setPreview(null);
+          onReply({ kind: 'story', scope: week.weekStart, id: item.id, title: item.title || 'Instagram story', date: storyDate(week.weekStart, item.day), time: item.time });
+        }}
       />
     )}
     {picker && canEdit && <Dialog open onOpenChange={setPicker}><DialogContent className="carousel-library-dialog stories-picker"><DialogHeader><DialogTitle>Add stories</DialogTitle><DialogDescription>Select photos and videos. Each becomes one story in this week.</DialogDescription></DialogHeader><div className="cover-picker-tools"><Input aria-label="Find story media" placeholder="Find media…" value={query} onChange={event => { setQuery(event.target.value); setPage(0); }} /><Button variant="outline" onClick={onUpload}><Upload />Upload files</Button></div><p className="stories-picker-hint">Uploaded files appear here when ready. You can also drop files into this workspace.</p><div className="carousel-library-grid">{library.slice(visiblePage * 24, visiblePage * 24 + 24).map(asset => <button key={asset.id} className={choices.includes(asset.id) ? 'selected' : ''} aria-pressed={choices.includes(asset.id)} onClick={() => setChoices(current => current.includes(asset.id) ? current.filter(id => id !== asset.id) : [...current, asset.id])}><span className="carousel-library-thumb"><StoryMedia asset={asset} />{choices.includes(asset.id) && <i><Check /></i>}</span><strong>{asset.name}</strong></button>)}</div><div className="cover-picker-pages"><button aria-label="Previous story media" disabled={visiblePage === 0} onClick={() => setPage(visiblePage - 1)}><ChevronLeft /></button><span>{visiblePage + 1} / {pages}</span><button aria-label="Next story media" disabled={visiblePage === pages - 1} onClick={() => setPage(visiblePage + 1)}><ChevronRight /></button><Button disabled={!choices.length || busy || week.items.length >= 100} onClick={add}>Add {Math.min(choices.length, 100 - week.items.length) || ''} stories</Button></div></DialogContent></Dialog>}

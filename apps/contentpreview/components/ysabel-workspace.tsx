@@ -3,7 +3,7 @@
 import {
   Archive, ArrowLeftRight, CalendarDays, CalendarHeart, Check, ChevronDown, ChevronLeft, ChevronRight,
   Compass, Copy, Download, Expand, Grid3X3, Heart, Home, Images, Maximize2, Menu,
-  MessageCircle, CirclePlay,
+  MessageCircle, CirclePlay, MessagesSquare,
   ListChecks, LockKeyhole, LogOut, Monitor, MoreHorizontal, Move, NotebookPen, Pause, Play, Plus, Redo2,
   RotateCcw, Search, Send, Settings, SlidersHorizontal, Smartphone, Sparkles, Trash2, Undo2,
   Upload, UserRound, Video, Volume2, VolumeX, X,
@@ -54,26 +54,29 @@ import { storyWeekLoader } from '@/lib/story-week-loader';
 import { weekOf } from '@/lib/stories';
 import { calendarDays, shiftMonth, validMonth } from '@/lib/ereza-planning';
 import { calendarToday, useCalendarToday } from '@/lib/calendar-today';
+import type { ChatContext, ContentRef } from '@/lib/team-chat';
 import { FEED_SIZE, emptyFeed, readStoredFeed, readStoredFeedRows, workspacePayload, writeStoredFeed } from '@/lib/feed-layout';
 
 const loadOccasions = () => import('@/components/occasions-calendar');
 const loadEreza = () => import('@/components/ereza-planning');
 const loadStories = () => import('@/components/instagram-stories');
 const loadReview = () => import('@/components/ereza-review');
+const loadChat = () => import('@/components/team-chat');
 const ErezaReview = lazy(loadReview);
+const TeamChat = lazy(loadChat);
 const InstagramStories = lazy(loadStories);
 const OccasionsCalendar = lazy(loadOccasions);
 const ErezaPlanning = lazy(loadEreza);
 const preloadSection = (section: string) => {
-  const load = section === 'stories' ? loadStories : section === 'occasions' ? loadOccasions : section === 'ereza' ? loadEreza : section === 'review' ? loadReview : null;
+  const load = section === 'stories' ? loadStories : section === 'occasions' ? loadOccasions : section === 'ereza' ? loadEreza : section === 'review' ? loadReview : section === 'chat' ? loadChat : null;
   if (load) void load().catch(() => undefined);
 };
 
 type ViewMode = 'mobile' | 'desktop' | 'grid';
-type Section = 'feed' | 'stories' | 'media' | 'occasions' | 'notes' | 'captions' | 'ereza' | 'review' | 'archive' | 'settings';
+type Section = 'feed' | 'stories' | 'media' | 'occasions' | 'notes' | 'captions' | 'ereza' | 'review' | 'chat' | 'archive' | 'settings';
 type UserRole = 'admin' | 'viewer' | 'ereza';
 function canOpenSection(role: UserRole, section: Section) {
-  return role === 'admin' || section === 'feed' || section === 'review' || (role === 'ereza' ? section === 'ereza' : section === 'stories');
+  return role === 'admin' || section === 'feed' || section === 'review' || section === 'chat' || (role === 'ereza' ? section === 'ereza' : section === 'stories');
 }
 type RearrangeMode = 'swap' | 'insert';
 type DragSource = { type: 'grid' | 'library'; index?: number; id?: string };
@@ -638,6 +641,7 @@ export function WorkspaceNavigation({ section, onNavigate, role = 'admin' }: { s
     { label: 'Community Captions', value: 'captions', icon: MessageCircle, mobileLabel: 'Captions' },
     { label: 'Calendar Plan', value: 'ereza', icon: CalendarDays },
     { label: 'Ereza Stories/ Reels', value: 'review', icon: Video },
+    { label: 'Chat', value: 'chat', icon: MessagesSquare, mobileLabel: 'Chat' },
     { label: 'Archive', value: 'archive', icon: Archive },
     { label: 'Settings', value: 'settings', icon: Settings },
   ];
@@ -1272,6 +1276,10 @@ export default function YsabelWorkspace() {
     return () => { window.clearTimeout(timer); document.removeEventListener('visibilitychange', visibility); };
   }, [loginEntering, workspaceReady, authState, entryDuration]);
   const [section, setSection] = useState<Section>('feed');
+  const [chatContext, setChatContext] = useState<ChatContext | null>(null);
+  const [chatTarget, setChatTarget] = useState<ContentRef | null>(null);
+  const [chatOpenError, setChatOpenError] = useState('');
+  const clearChatTarget = useCallback(() => setChatTarget(null), []);
   const [storiesOpened, setStoriesOpened] = useState(false);
   const [erezaOpened, setErezaOpened] = useState(false);
   const [reviewOpened, setReviewOpened] = useState(false);
@@ -1609,6 +1617,7 @@ export default function YsabelWorkspace() {
     if (mediaDeletionInFlight.current) await persistenceQueue.current.catch(() => undefined);
     setMediaSelectMode(false); setMediaSelection([]); setMediaDeleteFeedback(null); deletedMediaIds.current.clear();
     setUserRole(null); setEdit(false); setSection('feed'); setSelectedId(null); setPostId(null); setGalleryPreviewId(null); setErezaOpened(false); setStoriesOpened(false);
+    setChatContext(null); setChatTarget(null); setChatOpenError('');
     setReviewOpened(false);
     workspaceLoader.clear();
     storyWeekLoader.clear();
@@ -2265,6 +2274,32 @@ export default function YsabelWorkspace() {
     setSelectedId(null); setExchangeFirst(null); setAutoIndex(0); setPublishError('');
   };
 
+  const replyInChat = (context: ChatContext) => {
+    setChatOpenError('');
+    setChatContext(context);
+    setSection('chat');
+  };
+
+  const openChatContent = (target: ContentRef) => {
+    setChatOpenError('');
+    if (!userRole || (target.kind === 'story' && !canOpenSection(userRole, 'stories'))) return;
+    if (target.kind === 'post') {
+      const publication = publications.find(item => item.boardId === target.scope);
+      if (!readPublishedSnapshot(publication)?.positions.includes(target.id) || !boards.some(board => board.id === target.scope && !board.archived)) {
+        setChatOpenError('This post is no longer available in your preview.');
+        return;
+      }
+      switchBoard(target.scope);
+      setEdit(false);
+      setPostId(target.id);
+      setSection('feed');
+      return;
+    }
+    setChatTarget(target);
+    if (target.kind === 'story') { setStoriesOpened(true); setSection('stories'); }
+    else { setReviewOpened(true); setSection('review'); }
+  };
+
   const chooseMonth = async (month: number) => {
     if (monthBusy) return;
     setMonthMessage('');
@@ -2517,7 +2552,7 @@ export default function YsabelWorkspace() {
 
       <section className="workspace">
         <header className="topbar">
-          {section === "stories" || section === 'notes' || section === 'ereza' ? <div className="board-title stories-topbar-title"><span className="board-eyebrow">{section === 'stories' ? 'Story direction' : 'Content planning'}</span><span className="board-name">{section === 'stories' ? 'Weekly planning' : section === 'notes' ? 'Notes' : 'Calendar Plan'}</span></div> : <DropdownMenu>
+          {section === 'chat' ? <div className="board-title"><span className="board-eyebrow">Ysabel Society</span><span className="board-name">Team workspace</span></div> : section === "stories" || section === 'notes' || section === 'ereza' ? <div className="board-title stories-topbar-title"><span className="board-eyebrow">{section === 'stories' ? 'Story direction' : 'Content planning'}</span><span className="board-name">{section === 'stories' ? 'Weekly planning' : section === 'notes' ? 'Notes' : 'Calendar Plan'}</span></div> : <DropdownMenu>
             <DropdownMenuTrigger className="board-title"><span className="board-eyebrow">Content direction</span><span className="board-name">{activeBoard?.name}<ChevronDown /></span></DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="board-menu">
               <DropdownMenuGroup>
@@ -2643,7 +2678,9 @@ export default function YsabelWorkspace() {
           </div>
         )}
 
-        {(storiesOpened || section === 'stories') && <div style={{ display: section === 'stories' ? 'block' : 'none', minHeight: 0, flex: 1, overflow: 'auto' }}><SectionLoader><InstagramStories key={authToken} assets={assets} token={authToken} canEdit={canEdit} mobile={mobilePreviewOnly} onUpload={() => fileInput.current?.click()} onFiles={uploadDroppedFiles} /></SectionLoader></div>}
+        {(storiesOpened || section === 'stories') && <div style={{ display: section === 'stories' ? 'block' : 'none', minHeight: 0, flex: 1, overflow: 'auto' }}><SectionLoader><InstagramStories key={authToken} assets={assets} token={authToken} canEdit={canEdit} mobile={mobilePreviewOnly} onUpload={() => fileInput.current?.click()} onFiles={uploadDroppedFiles} onReply={replyInChat} chatTarget={chatTarget} onTargetHandled={clearChatTarget} /></SectionLoader></div>}
+        {section === 'chat' && userRole && <SectionLoader><TeamChat key={authToken} token={authToken} role={userRole} today={today} context={chatContext}
+          clearContext={() => setChatContext(current => current === chatContext ? null : current)} onOpen={openChatContent} openError={chatOpenError} /></SectionLoader>}
 
         {canEdit && section === 'media' && (
           <MediaFileDrop className="library-page" onFiles={uploadDroppedFiles}>
@@ -2802,7 +2839,7 @@ export default function YsabelWorkspace() {
 
         {canEdit && section === 'occasions' && <SectionLoader><OccasionsCalendar /></SectionLoader>}
         {(canEdit || userRole === 'ereza') && (erezaOpened || section === 'ereza') && <div style={{ display: section === 'ereza' ? 'grid' : 'none', minHeight: 0 }}><SectionLoader><ErezaPlanning token={authToken} isAdmin={canEdit} today={today} active={section === 'ereza'} /></SectionLoader></div>}
-        {userRole && (reviewOpened || section === 'review') && <div style={{ display: section === 'review' ? 'grid' : 'none', minHeight: 0 }}><SectionLoader><ErezaReview token={authToken} canUpload={userRole === 'ereza'} active={section === 'review'} today={today} prepareVideo={prepareReviewVideo} /></SectionLoader></div>}
+        {userRole && (reviewOpened || section === 'review') && <div style={{ display: section === 'review' ? 'grid' : 'none', minHeight: 0 }}><SectionLoader><ErezaReview token={authToken} canUpload={userRole === 'ereza'} active={section === 'review'} today={today} prepareVideo={prepareReviewVideo} onReply={replyInChat} chatTarget={chatTarget} onTargetHandled={clearChatTarget} /></SectionLoader></div>}
 
         {canEdit && section === 'notes' && <section className="notes-page">
           <header><span className="page-kicker">Monthly creative record</span><h1>{notesMonthLabel} Notes</h1><p>Daily notes and monthly overviews are saved automatically.</p></header>
@@ -2866,7 +2903,10 @@ export default function YsabelWorkspace() {
           onClose={() => setGalleryPreviewId(null)} onPrevious={() => next(-1)} onNext={() => next(1)}
           onDetails={() => { setGalleryPreviewId(null); setSelectedId(asset.id); setEdit(true); }} />;
       })()}
-      <Dialog open={Boolean(postAsset)} onOpenChange={(open) => !open && setPostId(null)}><DialogContent className="post-dialog" showCloseButton><DialogHeader className="sr-only"><DialogTitle>Instagram post preview</DialogTitle><DialogDescription>Preview of the selected planned Instagram post.</DialogDescription></DialogHeader>{postAsset && <div className="post-layout"><div className="post-media"><CarouselVisual key={postAsset.id} asset={postAsset} assets={displayAssets} contain /></div><div className="post-copy-panel"><header><BrandAvatar size="sm" /><span><strong>{instagramProfile.username}</strong><small>{instagramProfile.location}</small></span><MoreHorizontal /></header><div className="post-caption"><BrandAvatar size="sm" /><p><strong>{instagramProfile.username}</strong> {postAsset.caption || 'A study in taste, art and rhythm.'}</p></div><div className="post-actions"><span><Heart /><MessageCircle /><Send /></span><Download /></div><strong className="likes">Liked by the Ysabel Society team</strong><small className="post-date">{postAsset.plannedDate ? new Date(postAsset.plannedDate + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric' }) : 'Date not assigned'}</small></div></div>}{postAsset && canEdit && !presentation && <div className="post-edit-cover"><span>Change only the cover. Keep the rest of your carousel.</span><Button variant="outline" onClick={() => { const id = postAsset.id; setPostId(null); setEdit(true); setSection('feed'); if (positions.includes(id) && byId.has(id)) { setSelectedId(id); setOpenCoverForId(id); } }}>{positions.includes(postAsset.id) ? 'Change cover' : 'Edit current draft'}</Button></div>}</DialogContent></Dialog>
+      <Dialog open={Boolean(postAsset)} onOpenChange={(open) => !open && setPostId(null)}><DialogContent className="post-dialog" showCloseButton><DialogHeader className="sr-only"><DialogTitle>Instagram post preview</DialogTitle><DialogDescription>Preview of the selected planned Instagram post.</DialogDescription></DialogHeader>{postAsset && <div className="post-layout"><div className="post-media"><CarouselVisual key={postAsset.id} asset={postAsset} assets={displayAssets} contain /></div><div className="post-copy-panel"><header><BrandAvatar size="sm" /><span><strong>{instagramProfile.username}</strong><small>{instagramProfile.location}</small></span><MoreHorizontal /></header><div className="post-caption"><BrandAvatar size="sm" /><p><strong>{instagramProfile.username}</strong> {postAsset.caption || 'A study in taste, art and rhythm.'}</p></div><div className="post-actions"><span><Heart /><MessageCircle /><Send /></span><Download /></div><strong className="likes">Liked by the Ysabel Society team</strong><small className="post-date">{postAsset.plannedDate ? new Date(postAsset.plannedDate + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric' }) : 'Date not assigned'}</small></div></div>}{postAsset && !presentation && !edit && publishedSnapshot?.positions.includes(postAsset.id) && <div className="post-chat-reply"><Button variant="outline" onClick={() => {
+        replyInChat({ kind: 'post', scope: activeBoardId, id: postAsset.id, title: 'Post ' + String(publishedSnapshot.positions.indexOf(postAsset.id) + 1).padStart(2, '0') + ' · ' + (activeBoard?.name || 'Instagram feed'), date: postAsset.plannedDate });
+        setPostId(null);
+      }}><MessageCircle />Reply in Chat</Button></div>}{postAsset && canEdit && !presentation && <div className="post-edit-cover"><span>Change only the cover. Keep the rest of your carousel.</span><Button variant="outline" onClick={() => { const id = postAsset.id; setPostId(null); setEdit(true); setSection('feed'); if (positions.includes(id) && byId.has(id)) { setSelectedId(id); setOpenCoverForId(id); } }}>{positions.includes(postAsset.id) ? 'Change cover' : 'Edit current draft'}</Button></div>}</DialogContent></Dialog>
 
       <Dialog open={autoPreview} onOpenChange={setAutoPreview}><DialogContent className="auto-dialog" showCloseButton={false}><DialogHeader className="auto-head"><DialogTitle>Auto Preview</DialogTitle><DialogDescription>Cinematic sequence review · {activeBoard?.name}</DialogDescription></DialogHeader><div className="auto-stage">{(() => { const planned = displayPositions.filter(Boolean) as string[]; const asset = displayById.get(planned[autoIndex % Math.max(1, planned.length)]); return asset ? <CarouselVisual key={asset.id} asset={asset} assets={displayAssets} contain /> : <span>No planned media</span>; })()}</div><div className="auto-controls"><Button variant="ghost" size="icon" onClick={() => { const count = Math.max(1, displayPositions.filter(Boolean).length); setAutoIndex((autoIndex - 1 + count) % count); }}><ChevronLeft /></Button><Button className="auto-play" size="icon-lg" onClick={() => setAutoPlaying(!autoPlaying)}>{autoPlaying ? <Pause /> : <Play fill="currentColor" />}</Button><Button variant="ghost" size="icon" onClick={() => setAutoIndex((autoIndex + 1) % Math.max(1, displayPositions.filter(Boolean).length))}><ChevronRight /></Button><Select value={String(autoTiming)} onValueChange={(value) => setAutoTiming(Number(value))}><SelectTrigger size="sm"><SelectValue /></SelectTrigger><SelectContent>{[2,4,6].map((n) => <SelectItem key={n} value={String(n)}>{n} sec</SelectItem>)}</SelectContent></Select><Button variant="ghost" onClick={() => setAutoPreview(false)}>Close</Button></div></DialogContent></Dialog>
 

@@ -890,13 +890,13 @@ article.selected .library-selection-mark { border-color: #1d3428; background: #1
   .rail-more { display: block; min-width: 0; }
   .rail-nav {
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(7, minmax(0, 1fr));
     gap: 2px;
     max-width: 660px;
     padding: 0;
     overflow: visible;
   }
-  .rail--viewer .rail-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 420px; gap: 8px; }
+  .rail--viewer .rail-nav { grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: 420px; gap: 5px; }
   .rail .rail-link {
     min-width: 0;
     min-height: 0;
@@ -935,6 +935,8 @@ article.selected .library-selection-mark { border-color: #1d3428; background: #1
   .publish-button { display: inline-flex!important; }
   .logout-button { display: inline-flex!important; }
 }
+.post-chat-reply { display: flex; justify-content: end; padding: 8px 12px; border-top: 1px solid #e4e6de; }
+.ereza-review-reply { justify-self: end; }
 .rail-more-menu[data-slot="dropdown-menu-content"] { width: min(248px, calc(100vw - 24px)); padding: 5px; border: 1px solid #d8dbce; background: #f7f6f0; color: #303b2f; border-radius: 9px; }
 .rail-more-menu [role="menuitem"] { min-height: 44px; gap: 10px; padding: 8px 11px; font-size: 13px; }
 .rail-more-menu [aria-current="page"] { background: #e6eadf; }

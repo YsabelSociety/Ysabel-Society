@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CalendarDays, Check, CirclePlay, Clock3, RefreshCw, Trash2, Upload, Video } from 'lucide-react';
+import { CalendarDays, Check, CirclePlay, Clock3, MessageCircle, RefreshCw, Trash2, Upload, Video } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -8,6 +8,7 @@ import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescript
 import { UploadProgress } from '@/components/upload-status';
 import { shortDate, storyDate, storyDayLabel, weekOf, weekTitle, STORY_DAYS } from '@/lib/stories';
 import { captureVideoCover } from '@/lib/video-cover';
+import type { ChatContext, ContentRef } from '@/lib/team-chat';
 import './ereza-review.css';
 
 type ReviewFormat = 'Story' | 'Reel';
@@ -87,7 +88,10 @@ function sendPart(url: string, token: string, chunk: Blob, onProgress: (bytes: n
   });
 }
 
-export default function ErezaReview({ token, canUpload, active, today, prepareVideo }: { token: string; canUpload: boolean; active: boolean; today: string; prepareVideo: (file: File) => Promise<File> }) {
+export default function ErezaReview({ token, canUpload, active, today, prepareVideo, onReply, chatTarget, onTargetHandled }: {
+  token: string; canUpload: boolean; active: boolean; today: string; prepareVideo: (file: File) => Promise<File>;
+  onReply: (context: ChatContext) => void; chatTarget: ContentRef | null; onTargetHandled: () => void;
+}) {
   const [videos, setVideos] = useState<Review[]>([]);
   const [schedule, setSchedule] = useState<ScheduleItem[]>([]);
   const [browsingWeek, setBrowsingWeek] = useState<'current' | 'next' | 'other'>('current');
@@ -135,6 +139,16 @@ export default function ErezaReview({ token, canUpload, active, today, prepareVi
     document.addEventListener('visibilitychange', onFocus);
     return () => { window.clearInterval(tick); document.removeEventListener('visibilitychange', onFocus); };
   }, [active, read]);
+  useEffect(() => {
+    if (!active || chatTarget?.kind !== 'review' || loading) return;
+    const clip = videos.find(video => video.id === chatTarget.id && video.expiresAt > Date.now());
+    if (clip) {
+      const week = clip.plannedDate && weekOf(clip.plannedDate);
+      setBrowsingWeek(week === currentWeek ? 'current' : week === storyDate(currentWeek, 7) ? 'next' : 'other');
+      setSelected(clip);
+    } else setLoadError('This review video is no longer available.');
+    onTargetHandled();
+  }, [active, chatTarget, loading, videos, currentWeek, onTargetHandled]);
   useEffect(() => {
     if (!busy) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
@@ -342,6 +356,10 @@ export default function ErezaReview({ token, canUpload, active, today, prepareVi
     <Dialog open={Boolean(selected)} onOpenChange={open => { if (!open) setSelected(null); }}>
       {selected && <DialogContent className="ereza-review-dialog"><DialogHeader><DialogTitle>{selected.title}</DialogTitle><DialogDescription>{selected.plannedDate ? `${selected.format || 'Video'} · ${postingLabel(selected.plannedDate)} · ${formatWeek(selected.plannedDate)} · ` : ''}Expires {date.format(selected.expiresAt)}</DialogDescription></DialogHeader>
         <ReviewPlayer key={selected.id} id={selected.id} title={selected.title} />
+        <Button variant="outline" className="ereza-review-reply" onClick={() => {
+          setSelected(null);
+          onReply({ kind: 'review', scope: '', id: selected.id, title: selected.title, date: selected.plannedDate ?? null });
+        }}><MessageCircle />Reply in Chat</Button>
       </DialogContent>}
     </Dialog>
   </section>;

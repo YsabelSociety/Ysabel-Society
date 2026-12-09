@@ -32,6 +32,10 @@ export function uploadChatMessage(token: string, message: string, files: File[],
 export const CHAT_NAMES: Record<ChatPeer, string> = { team: 'Team', admin: 'Arber', viewer: 'Baton', ereza: 'Ereza' };
 export const CONTENT_LABEL: Record<ContentRef['kind'], string> = { post: 'Instagram post', story: 'Instagram story', review: 'Ereza Story / Reel' };
 
+export function isInstagramReply(content: ContentRef | null) {
+  return content?.kind === 'post' || content?.kind === 'story';
+}
+
 export function chatFrame(video?: HTMLVideoElement | null) {
   if (!video) return undefined;
   video.pause();
@@ -55,5 +59,14 @@ export async function sendChatText(token: string, message: string) {
   if (!response.ok) {
     const result = await response.json().catch(() => null);
     throw new Error(result?.error || 'Could not send your message. Try again.');
+  }
+}
+
+export async function deleteChatMessage(token: string, peer: ChatPeer, id: number) {
+  const query = new URLSearchParams({ chat: peer, id: String(id) });
+  const response = await fetch(`${CHAT_ENDPOINT}?${query}`, { method: 'DELETE', headers: { authorization: `Bearer ${token}` } });
+  if (!response.ok) {
+    const result = await response.json().catch(() => null);
+    throw new Error(result?.error || 'Could not delete the message. Try again.');
   }
 }

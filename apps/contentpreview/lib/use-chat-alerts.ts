@@ -41,6 +41,7 @@ export function useChatAlerts(token: string, role: ChatRole | null, activePeer: 
         }
         setUnread(next);
         if (newest) setAlert(newest);
+        else setAlert(current => current && data.notifications.some(item => item.peer === current.peer && item.id >= current.id) ? current : null);
         initialized = true;
       } catch { /* Retry the next time the app checks for messages. */ }
       finally { busy = false; }

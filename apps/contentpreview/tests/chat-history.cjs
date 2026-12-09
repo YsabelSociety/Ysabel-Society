@@ -30,6 +30,12 @@ test('an older page merges without duplicate rows or changes from a stale cursor
   assert.equal(restrictedPage.before, 1);
 });
 
+test('refresh removes a message that was deleted on an already-loaded older page', () => {
+  const refreshed = refreshChatHistory(page(3, 3, 4, 5, 6, 7), { ...page(6, 6, 7, 8), deletedIds: [3, 5] });
+  assert.deepEqual(ids(refreshed), [4, 6, 7, 8]);
+  assert.equal(refreshed.before, 3);
+});
+
 test('a complete refresh replaces history and a new, disjoint window remains pageable', () => {
   const current = page(null, 1, 2, 3);
   const complete = page(null, 1, 3, 4);

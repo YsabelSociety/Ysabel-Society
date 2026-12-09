@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react';
-import { ArrowDown, ArrowUpRight, FileText, LockKeyhole, Paperclip, RefreshCw, Reply, Send, X } from 'lucide-react';
+import { ArrowDown, ArrowUpRight, FileText, LockKeyhole, Paperclip, RefreshCw, Reply, Send, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { ChatContentMedia, formatFileSize, SharedFiles } from '@/components/chat-media';
 import { ChatAvatar, ChatProfileEditor, useChatProfiles, type ChatProfiles } from '@/components/chat-profiles';
 import { calendarToday } from '@/lib/calendar-today';
 import { storyDate } from '@/lib/stories';
 import { prependChatHistory, refreshChatHistory, type ChatPage } from '@/lib/chat-history';
-import { CHAT_ENDPOINT as endpoint, CHAT_NAMES, CONTENT_LABEL, MAX_CHAT_BYTES, MAX_CHAT_FILES, formatChatFrame, sendChatText, uploadChatMessage, type ChatAttachment, type ChatContent, type ChatContext, type ChatPeer, type ChatRole, type ContentRef } from '@/lib/team-chat';
+import { CHAT_ENDPOINT as endpoint, CHAT_NAMES, CONTENT_LABEL, MAX_CHAT_BYTES, MAX_CHAT_FILES, deleteChatMessage, formatChatFrame, isInstagramReply, sendChatText, uploadChatMessage, type ChatAttachment, type ChatContent, type ChatContext, type ChatPeer, type ChatRole, type ContentRef } from '@/lib/team-chat';
 import type { ChatUnread } from '@/lib/use-chat-alerts';
 import './team-chat.css';
 
@@ -69,6 +70,9 @@ function Room({ token, role, peer, today, onOpen, body, setBody, markRead, profi
   const [progress, setProgress] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
   const [reply, setReply] = useState<Message | null>(null);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
   const revision = useRef(0);
   const controller = useRef<AbortController | null>(null);
   const earlierRequest = useRef<AbortController | null>(null);
@@ -79,11 +83,16 @@ function Room({ token, role, peer, today, onOpen, body, setBody, markRead, profi
   const scrollToEnd = useRef(true);
   const scrollAnchor = useRef<{ id: string; top: number } | null>(null);
   const committedCursor = useRef(before);
+  const oldestLoaded = useRef<number | undefined>(undefined);
+  const deletedHere = useRef(new Set<number>());
+  const deleteTrigger = useRef<HTMLButtonElement>(null);
   const clientId = useRef<string | null>(null);
-  const hasMessage = Boolean(body.trim() || files.length);
+  const canReplyTo = (message: Message) => role !== 'viewer' || (peer === 'admin' && isInstagramReply(message.content));
+  const canCompose = role !== 'viewer' || Boolean(reply && canReplyTo(reply));
+  const hasMessage = canCompose && Boolean(body.trim() || files.length);
 
   function addFiles(incoming: File[]) {
-    if (!incoming.length || sending) return;
+    if (!incoming.length || sending || !canCompose) return;
     const next = [...files, ...incoming];
     if (next.length > MAX_CHAT_FILES || next.reduce((sum, file) => sum + file.size, 0) > MAX_CHAT_BYTES || incoming.some(file => !file.size)) {
       setSendError('Choose up to 6 non-empty files, 40 MB total per message.');
@@ -105,9 +114,11 @@ function Room({ token, role, peer, today, onOpen, body, setBody, markRead, profi
   const fetchPage = useCallback(async (cursor: number | null, signal?: AbortSignal): Promise<Page> => {
     const query = new URLSearchParams({ chat: peer });
     if (cursor) query.set('before', String(cursor));
+    else if (oldestLoaded.current !== undefined) query.set('oldest', String(oldestLoaded.current));
     const response = await fetch(`${endpoint}?${query}`, { headers: { authorization: `Bearer ${token}` }, cache: 'no-store', signal });
     if (!response.ok) throw new Error('Could not load this conversation.');
-    return response.json();
+    const page: Page = await response.json();
+    return { ...page, messages: page.messages.filter(message => !deletedHere.current.has(message.id)) };
   }, [peer, token]);
 
   const refresh = useCallback(async (explicit = false) => {
@@ -124,6 +135,10 @@ function Room({ token, role, peer, today, onOpen, body, setBody, markRead, profi
       const nearEnd = !pane || pane.scrollHeight - pane.scrollTop - pane.clientHeight < 85;
       if (nearEnd) scrollToEnd.current = true;
       setHistory(current => refreshChatHistory(current, page));
+      setReply(current => {
+        if (!current || page.deletedIds?.includes(current.id)) return null;
+        return (page.before === null || current.id >= page.before) && !page.messages.some(message => message.id === current.id) ? null : current;
+      });
       const latest = page.messages.at(-1);
       if (!document.hidden && latest && (nearEnd || scrollToEnd.current)) markRead(peer, latest.id);
       setReadError('');
@@ -169,6 +184,7 @@ function Room({ token, role, peer, today, onOpen, body, setBody, markRead, profi
 
   useLayoutEffect(() => {
     committedCursor.current = before;
+    oldestLoaded.current = messages[0]?.id;
     const pane = scroller.current;
     if (!pane) return;
     if (scrollAnchor.current) {
@@ -179,7 +195,7 @@ function Room({ token, role, peer, today, onOpen, body, setBody, markRead, profi
       scrollToEnd.current = false;
     } else if (scrollToEnd.current) { pane.scrollTop = pane.scrollHeight; scrollToEnd.current = false; }
     setAwayFromLatest(pane.scrollHeight - pane.scrollTop - pane.clientHeight >= 85);
-  }, [before, history]);
+  }, [before, messages]);
 
   async function loadEarlier() {
     if (!before || earlierRequest.current) return;
@@ -218,6 +234,23 @@ function Room({ token, role, peer, today, onOpen, body, setBody, markRead, profi
     pane.scrollTo({ top: pane.scrollHeight, behavior });
   }
 
+  async function removeMessage() {
+    if (deletingId === null || deleting) return;
+    const id = deletingId;
+    setDeleting(true);
+    setDeleteError('');
+    try {
+      await deleteChatMessage(token, peer, id);
+      deletedHere.current.add(id);
+      setHistory(current => ({ ...current, messages: current.messages.filter(message => message.id !== id) }));
+      setReply(current => current?.id === id ? null : current);
+      setDeletingId(null);
+      await refresh(true);
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : 'Could not delete the message. Try again.');
+    } finally { setDeleting(false); }
+  }
+
   async function send(event: FormEvent) {
     event.preventDefault();
     if (!hasMessage || sending) return;
@@ -242,8 +275,8 @@ function Room({ token, role, peer, today, onOpen, body, setBody, markRead, profi
   }
 
   return <section className={`chat-room${dragging ? ' is-dropping' : ''}`} aria-label={`${CHAT_NAMES[peer]} conversation`}
-    onDragEnter={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); dragDepth.current++; if (!sending) setDragging(true); } }}
-    onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = sending ? 'none' : 'copy'; } }}
+    onDragEnter={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); dragDepth.current++; if (!sending && canCompose) setDragging(true); } }}
+    onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = sending || !canCompose ? 'none' : 'copy'; } }}
     onDragLeave={event => { if (event.dataTransfer.types.includes('Files')) { dragDepth.current = Math.max(0, dragDepth.current - 1); if (!dragDepth.current) setDragging(false); } }}
     onDrop={dropFiles}>
     <header className="chat-room-header">
@@ -286,7 +319,14 @@ function Room({ token, role, peer, today, onOpen, body, setBody, markRead, profi
             </div>}
             {Boolean(message.attachments?.length) && <SharedFiles messageId={message.id} files={message.attachments!} />}
             {message.body && <MessageText body={message.body} />}
-            <button type="button" className="chat-reply" disabled={sending} onClick={() => { setReply(message); clientId.current = null; input.current?.focus(); }}><Reply aria-hidden="true" />Reply</button>
+            <div className="chat-message-actions">
+              {canReplyTo(message) && <button type="button" className="chat-reply" disabled={sending} onClick={() => {
+                setReply(message); clientId.current = null;
+                requestAnimationFrame(() => input.current?.focus());
+              }}><Reply aria-hidden="true" />Reply</button>}
+              {mine && <button type="button" className="chat-reply" aria-label="Delete message for everyone" title="Delete for everyone"
+                onClick={event => { deleteTrigger.current = event.currentTarget; setDeleteError(''); setDeletingId(message.id); }}><Trash2 aria-hidden="true" /></button>}
+            </div>
             </article>
           </div>;
         })}
@@ -294,6 +334,7 @@ function Room({ token, role, peer, today, onOpen, body, setBody, markRead, profi
     </div>
     {awayFromLatest && <button type="button" className="chat-latest" onClick={jumpToLatest}><ArrowDown aria-hidden="true" />Latest messages</button>}
     </div>
+    {!canCompose ? <p className="chat-compose chat-reply-guidance">Open an Instagram post or Story to send Arber a private reply.</p> :
     <form className="chat-compose" onSubmit={send}>
       {reply && <div className="chat-compose-context"><span><small>Reply to {reply.sender === role ? 'you' : CHAT_NAMES[reply.sender]}</small><strong>{replyText(reply)}</strong></span><button type="button" disabled={sending} aria-label="Cancel reply" onClick={() => { setReply(null); clientId.current = null; }}><X aria-hidden="true" /></button></div>}
       {files.length > 0 && <ul className="chat-file-queue" aria-label="Files to send">{files.map((file, index) => <li key={index}>
@@ -311,8 +352,24 @@ function Room({ token, role, peer, today, onOpen, body, setBody, markRead, profi
           onChange={event => { setBody(event.target.value); clientId.current = null; }} />
         <Button type="submit" disabled={!hasMessage || sending}><Send aria-hidden="true" />{sending ? 'Sending…' : 'Send'}</Button>
       </div>
-    </form>
-    {dragging && <div className="chat-drop-overlay"><Paperclip aria-hidden="true" /><strong>Drop files to attach</strong><span>Up to 6 files · 40 MB total</span></div>}
+    </form>}
+    {dragging && canCompose && <div className="chat-drop-overlay"><Paperclip aria-hidden="true" /><strong>Drop files to attach</strong><span>Up to 6 files · 40 MB total</span></div>}
+    <AlertDialog open={deletingId !== null} onOpenChange={open => { if (!open && !deleting) setDeletingId(null); }}>
+      <AlertDialogContent finalFocus={() => {
+        const trigger = deleteTrigger.current;
+        return trigger?.isConnected ? trigger : scroller.current;
+      }}>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Delete this message for everyone?</AlertDialogTitle>
+          <AlertDialogDescription>The message and its attachments will be removed from this conversation.</AlertDialogDescription>
+        </AlertDialogHeader>
+        {deleteError && <p className="chat-feedback" role="alert">{deleteError}</p>}
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+          <Button type="button" variant="destructive" disabled={deleting} onClick={() => void removeMessage()}>{deleting ? 'Deleting…' : 'Delete for everyone'}</Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   </section>;
 }
 

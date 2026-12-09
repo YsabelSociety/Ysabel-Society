@@ -124,6 +124,11 @@
 .chat-message p a { text-decoration: underline; text-decoration-color: #8b9c84; text-underline-offset: 3px; color: #334e37; }
 .chat-reply { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; color: #50644e; font-size: 12px; cursor: pointer; }
 .chat-reply svg { width: 13px; }
+.chat-message-actions { display: flex; align-items: center; gap: 9px; }
+.chat-message-actions > button[aria-label] { justify-content: center; min-width: 32px; }
+.chat-message-actions > button:hover { opacity: .75; }
+.chat-message-actions:empty { display: none; }
+.chat-reply-guidance { color: #536650; font-size: 13px; }
 .chat-context-link, .chat-compose-context { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 9px; background: #e1e7da; border-left: 2px solid #748970; min-width: 0; }
 .chat-quote, .chat-context-link { margin-top: 7px; text-align: left; }
 .chat-context-link { width: 100%; }

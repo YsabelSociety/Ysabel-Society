@@ -1,5 +1,5 @@
 type MessageId = { id: number };
-export type ChatPage<T extends MessageId> = { messages: T[]; before: number | null };
+export type ChatPage<T extends MessageId> = { messages: T[]; before: number | null; deletedIds?: number[] };
 
 export function refreshChatHistory<T extends MessageId>(current: ChatPage<T>, incoming: ChatPage<T>): ChatPage<T> {
   if (!incoming.before || !current.messages.length) return incoming;
@@ -9,9 +9,10 @@ export function refreshChatHistory<T extends MessageId>(current: ChatPage<T>, in
   // If the new window moved beyond everything we have, let pagination fill the gap.
   if (first > lastLoaded) return incoming;
 
+  const deleted = new Set(incoming.deletedIds);
   return {
-    messages: [...current.messages.filter(message => message.id < first), ...incoming.messages],
-    before: current.before,
+    messages: [...current.messages.filter(message => message.id < first && !deleted.has(message.id)), ...incoming.messages],
+    before: current.before === null ? null : Math.min(current.before, first),
   };
 }
 

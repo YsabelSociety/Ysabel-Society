@@ -2802,7 +2802,7 @@ export default function YsabelWorkspace() {
 
         {canEdit && section === 'occasions' && <SectionLoader><OccasionsCalendar /></SectionLoader>}
         {(canEdit || userRole === 'ereza') && (erezaOpened || section === 'ereza') && <div style={{ display: section === 'ereza' ? 'grid' : 'none', minHeight: 0 }}><SectionLoader><ErezaPlanning token={authToken} isAdmin={canEdit} today={today} active={section === 'ereza'} /></SectionLoader></div>}
-        {userRole && (reviewOpened || section === 'review') && <div style={{ display: section === 'review' ? 'grid' : 'none', minHeight: 0 }}><SectionLoader><ErezaReview token={authToken} canUpload={userRole === 'ereza'} active={section === 'review'} prepareVideo={prepareReviewVideo} /></SectionLoader></div>}
+        {userRole && (reviewOpened || section === 'review') && <div style={{ display: section === 'review' ? 'grid' : 'none', minHeight: 0 }}><SectionLoader><ErezaReview token={authToken} canUpload={userRole === 'ereza'} active={section === 'review'} today={today} prepareVideo={prepareReviewVideo} /></SectionLoader></div>}
 
         {canEdit && section === 'notes' && <section className="notes-page">
           <header><span className="page-kicker">Monthly creative record</span><h1>{notesMonthLabel} Notes</h1><p>Daily notes and monthly overviews are saved automatically.</p></header>

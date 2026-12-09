@@ -989,6 +989,17 @@ article.selected .library-selection-mark { border-color: #1d3428; background: #1
 .media-upload-status li span { min-width:0; }
 .media-upload-status li strong { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500; }
 .media-upload-status small { display:block; font-size:11px; line-height:1.5; color:#787d71; }
+.media-upload-current { display: grid; gap: 7px; margin-block: 8px 10px; }
+.media-upload-current > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.upload-progress { height: 4px; overflow: hidden; border-radius: 999px; background: #d9e0d3; }
+.upload-progress > span { display: block; height: 100%; width: 100%; border-radius: inherit; background: #58704e; transform-origin: left; transition: transform 240ms ease-out; }
+.upload-progress .upload-progress-running { width: 38%; animation: upload-progress-travel 1.45s ease-in-out infinite; }
+.upload-activity-dot { width: 7px; height: 7px; border-radius: 50%; background: #58704e; animation: upload-activity 1.4s ease-in-out infinite; }
+@keyframes upload-progress-travel { from { transform: translateX(-100%); } to { transform: translateX(265%); } }
+@keyframes upload-activity { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) {
+  .upload-progress > span, .upload-progress .upload-progress-running, .upload-activity-dot { animation: none; transition: none; }
+}
 .library-dock-asset { position:relative; }
 .media-upload-retry { padding:8px; background:#fff3ef; color:#803d30; font-size:12px; line-height:1.5; }
 .media-upload-retry p { margin:0 0 5px; }

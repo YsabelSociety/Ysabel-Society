@@ -1,19 +1,47 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CirclePlay, Clock3, RefreshCw, Upload, Video } from 'lucide-react';
+import { CalendarDays, Check, CirclePlay, Clock3, RefreshCw, Trash2, Upload, Video } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
+import { UploadProgress } from '@/components/upload-status';
+import { storyDate, storyDayLabel, STORY_DAYS } from '@/lib/stories';
 import './ereza-review.css';
 
-type Review = { id: string; title: string; uploader: string; uploadedAt: number; expiresAt: number };
-type UploadTask = { file: File; prepared?: File; id?: string; partBytes?: number; parts: { partNumber: number; etag: string }[] };
+type ReviewFormat = 'Story' | 'Reel';
+type Review = { id: string; title: string; uploader: string; uploadedAt: number; expiresAt: number; plannedDate?: string | null; format?: ReviewFormat | null };
+type Submission = { file: File; title: string; plannedDate: string; format: ReviewFormat };
+type UploadTask = Submission & { prepared?: File; id?: string; partBytes?: number; parts: { partNumber: number; etag: string }[] };
+type Progress = { title: string; phase: string; index: number; total: number; percent?: number };
 const path = '/contentpreview/api/ereza-review';
 const production = ['ysabelsociety.com', 'www.ysabelsociety.com'];
 const uploadPath = () => production.includes(location.hostname) ? 'https://ysabel-society-media-preview.arberhalili1.chatgpt.site/api/ereza-review' : path;
-const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-const day = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' });
-const dayTitle = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Tirane' });
+const day = new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Europe/Tirane' });
+const dayTitle = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+const postingLabel = (value: string) => dayTitle.format(new Date(value + 'T12:00:00Z'));
+function mondayOf(today: string) {
+  const date = new Date(today + 'T12:00:00Z');
+  return storyDate(today, -((date.getUTCDay() + 6) % 7));
+}
+function sendPart(url: string, token: string, chunk: Blob, onProgress: (bytes: number) => void) {
+  return new Promise<UploadTask['parts'][number]>((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open('PUT', url);
+    request.responseType = 'json';
+    request.setRequestHeader('Authorization', `Bearer ${token}`);
+    request.setRequestHeader('Content-Type', 'application/octet-stream');
+    request.upload.onprogress = event => onProgress(Math.min(chunk.size, event.loaded));
+    request.onload = () => {
+      if (request.status >= 200 && request.status < 300 && request.response?.etag) { onProgress(chunk.size); resolve(request.response); }
+      else reject(new Error(request.response?.error || 'The upload could not reach the server.'));
+    };
+    request.onerror = () => reject(new Error('Connection interrupted. Retry to resume the upload.'));
+    request.send(chunk);
+  });
+}
 
-export default function ErezaReview({ token, canUpload, active, prepareVideo }: { token: string; canUpload: boolean; active: boolean; prepareVideo: (file: File) => Promise<File> }) {
+export default function ErezaReview({ token, canUpload, active, today, prepareVideo }: { token: string; canUpload: boolean; active: boolean; today: string; prepareVideo: (file: File) => Promise<File> }) {
   const [videos, setVideos] = useState<Review[]>([]);
   const [selected, setSelected] = useState<Review | null>(null);
   const [busy, setBusy] = useState(false);
@@ -21,16 +49,29 @@ export default function ErezaReview({ token, canUpload, active, prepareVideo }: 
   const [message, setMessage] = useState('');
   const [uploadError, setUploadError] = useState('');
   const [loadError, setLoadError] = useState('');
+  const [drafts, setDrafts] = useState<Submission[]>([]);
+  const [progress, setProgress] = useState<Progress | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Review | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const pending = useRef<UploadTask[]>([]);
   const uploading = useRef(false);
+  const listRevision = useRef(0);
+  const currentWeek = mondayOf(today);
+  const allowedDays = Array.from({ length: 14 }, (_, index) => storyDate(currentWeek, index));
+  const validDrafts = drafts.length > 0 && drafts.every(item => item.title.trim() && allowedDays.includes(item.plannedDate));
   const read = useCallback(async () => {
+    const revision = ++listRevision.current;
     try {
       const response = await fetch(path, { cache: 'no-store', headers: { authorization: `Bearer ${token}` } });
       if (!response.ok) throw Error();
-      setVideos((await response.json()).reviews);
-      setLoadError('');
-    } catch { setLoadError('Could not load review videos. Please retry.'); }
+      const data = await response.json();
+      if (revision === listRevision.current) {
+        setVideos(data.reviews);
+        setLoadError('');
+      }
+    } catch { if (revision === listRevision.current) setLoadError('Could not load review videos. Please retry.'); }
     finally { setLoading(false); }
   }, [token]);
   useEffect(() => {
@@ -52,29 +93,48 @@ export default function ErezaReview({ token, canUpload, active, prepareVideo }: 
     return () => window.removeEventListener('beforeunload', warn);
   }, [busy]);
 
-  async function send(suffix: string, method: 'POST' | 'PUT', body: unknown) {
-    const binary = body instanceof Blob;
+  async function send(suffix: string, body: unknown, method: 'POST' | 'DELETE' = 'POST') {
     const response = await fetch(uploadPath() + suffix, {
       method, cache: 'no-store',
-      headers: { authorization: `Bearer ${token}`, 'content-type': binary ? 'application/octet-stream' : 'application/json' },
-      body: binary ? body : JSON.stringify(body),
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: method === 'POST' ? JSON.stringify(body) : undefined,
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || 'The upload could not reach the server.');
     return data;
   }
+  async function remove() {
+    if (!canUpload || !deleteTarget || deleting) return;
+    setDeleting(true);
+    setDeleteError('');
+    try {
+      await send('/' + deleteTarget.id, undefined, 'DELETE');
+      listRevision.current++;
+      setVideos(current => current.filter(video => video.id !== deleteTarget.id));
+      setSelected(current => current?.id === deleteTarget.id ? null : current);
+      setDeleteTarget(null);
+      setMessage('Video deleted');
+    } catch (error) { setDeleteError(error instanceof Error ? error.message : 'Could not delete the video.'); }
+    finally { setDeleting(false); }
+  }
   async function upload() {
     if (!canUpload || uploading.current) return;
     uploading.current = true;
     setBusy(true);
+    setMessage('');
     setUploadError('');
     try {
       let done = 0;
+      const total = pending.current.length;
       while (pending.current.length) {
         const task = pending.current[0];
-        const title = task.file.name.replace(/\.[^.]+$/, '') || 'Review video';
+        const { title, format, plannedDate } = task;
+        const index = done + 1;
+        const status = (phase: string, percent?: number) => setProgress(current =>
+          current?.index === index && current?.phase === phase && current?.percent === percent
+            ? current : { title, phase, index, total, percent });
+        status('Preparing video');
         if (!task.prepared) {
-          setMessage(`Preparing ${title}…`);
           if (await isCompatibleMp4(task.file)) task.prepared = task.file;
           else {
             try { task.prepared = await prepareVideo(task.file); }
@@ -82,7 +142,7 @@ export default function ErezaReview({ token, canUpload, active, prepareVideo }: 
           }
         }
         if (!task.id) {
-          const session = await send('', 'POST', { title, size: task.prepared.size });
+          const session = await send('', { title, plannedDate, format, size: task.prepared.size });
           task.id = session.id;
           task.partBytes = session.partBytes;
         }
@@ -90,11 +150,14 @@ export default function ErezaReview({ token, canUpload, active, prepareVideo }: 
         for (let offset = task.parts.length * size; offset < task.prepared.size; offset += size) {
           const part = Math.floor(offset / size) + 1;
           const chunk = task.prepared.slice(offset, offset + size);
-          setMessage(`Uploading ${title} · ${Math.floor(100 * offset / task.prepared.size)}%`);
-          task.parts.push(await send(`/${task.id}?part=${part}`, 'PUT', chunk));
+          const percent = (bytes: number) => Math.min(99, Math.floor(100 * (offset + bytes) / task.prepared!.size));
+          status('Uploading video', percent(0));
+          task.parts.push(await sendPart(uploadPath() + `/${task.id}?part=${part}`, token, chunk,
+            bytes => status('Uploading video', percent(bytes))));
         }
-        setMessage(`Finishing ${title}…`);
-        const { review } = await send('/' + task.id, 'POST', task.parts);
+        status('Saving for review');
+        const { review } = await send('/' + task.id, task.parts);
+        listRevision.current++;
         setVideos(current => [review, ...current.filter(video => video.id !== review.id)]);
         pending.current.shift();
         done++;
@@ -104,13 +167,14 @@ export default function ErezaReview({ token, canUpload, active, prepareVideo }: 
       setMessage('');
       setUploadError(error instanceof Error ? error.message : 'Upload failed. Please retry.');
     } finally {
+      setProgress(null);
       uploading.current = false;
       setBusy(false);
     }
   }
   const groups = new Map<string, Review[]>();
   for (const video of videos) {
-    const key = day.format(video.uploadedAt);
+    const key = video.plannedDate || day.format(video.uploadedAt);
     const items = groups.get(key);
     if (items) items.push(video);
     else groups.set(key, [video]);
@@ -124,24 +188,69 @@ export default function ErezaReview({ token, canUpload, active, prepareVideo }: 
           const files = Array.from(event.target.files || []);
           event.target.value = '';
           if (!files.length || uploading.current) return;
-          pending.current = files.map(file => ({ file, parts: [] }));
-          void upload();
+          setDrafts(files.map(file => ({ file, title: (file.name.replace(/\.[^.]+$/, '') || 'Review video').slice(0, 180), plannedDate: today, format: 'Reel' })));
         }} /><Button disabled={busy} onClick={() => input.current?.click()}><Upload />Upload videos</Button></>}
       </div>
     </header>
-    {message && <p className="ereza-review-status" role="status">{message}</p>}
+    {progress && <div className="ereza-review-upload">
+      <div className="ereza-review-upload-icon"><Upload size={18} /></div>
+      <div className="ereza-review-upload-details">
+        <div><strong role="status">{progress.phase}{progress.total > 1 && ` · ${progress.index} of ${progress.total}`}</strong>{progress.percent !== undefined && <span aria-hidden="true">{progress.percent}%</span>}</div>
+        <small>{progress.title}</small>
+        <UploadProgress label={progress.phase} percent={progress.percent} />
+      </div>
+    </div>}
+    {message && <p className="ereza-review-status" role="status"><Check size={16} />{message}</p>}
     {loadError && <p className="ereza-review-error" role="alert">{loadError}</p>}
     {uploadError && <div className="ereza-review-error" role="alert"><p>{uploadError}</p><Button disabled={busy} variant="outline" onClick={() => void upload()}>Retry upload</Button></div>}
     {loading ? <p className="ereza-review-empty" role="status">Loading review videos…</p> : !videos.length && !loadError && <div className="ereza-review-empty"><Video /><h2>No videos to review yet</h2><p>{canUpload ? 'Upload a story or reel to share it with the review team.' : 'New uploads from Ereza will appear here.'}</p></div>}
-    {Array.from(groups, ([key, items]) => <section className="ereza-review-day" key={key}>
-      <h2>{dayTitle.format(items[0].uploadedAt)}</h2>
-      <div className="ereza-review-row">{items.map(video => <button type="button" className="ereza-review-card" key={video.id} onClick={() => { if (video.expiresAt > Date.now()) setSelected(video); }}>
-        <span className="ereza-review-poster"><CirclePlay /></span><strong>{video.title}</strong>
-        <span><Clock3 /> Expires {date.format(video.expiresAt)}</span>
-      </button>)}</div>
+    {Array.from(groups).sort(([a], [b]) => a.localeCompare(b)).map(([key, items]) => <section className="ereza-review-day" key={key}>
+      <h2>{postingLabel(key)}</h2>
+      <div className="ereza-review-row">{items.map(video => <article className="ereza-review-tile" key={video.id}>
+        <button type="button" className="ereza-review-card" onClick={() => { if (video.expiresAt > Date.now()) setSelected(video); }}>
+          <span className="ereza-review-poster"><CirclePlay /></span><strong>{video.title}</strong>
+          <span><CalendarDays />{video.plannedDate ? `${video.format || 'Video'} · Planned ${postingLabel(video.plannedDate)}` : 'No posting day set'}</span>
+          <span><Clock3 />Expires {date.format(video.expiresAt)}</span>
+        </button>
+        {canUpload && <button type="button" className="ereza-review-delete" aria-label={'Delete ' + video.title} title="Delete video" onClick={() => { setDeleteError(''); setDeleteTarget(video); }}><Trash2 size={16} /></button>}
+      </article>)}</div>
     </section>)}
+    <Dialog open={drafts.length > 0} onOpenChange={open => { if (!open) setDrafts([]); }}>
+      <DialogContent className="ereza-review-submit">
+        <DialogHeader><DialogTitle>Prepare for review</DialogTitle><DialogDescription>Give each video a title and tell Baton and the admin when it’s planned to go out.</DialogDescription></DialogHeader>
+        <form onSubmit={event => {
+          event.preventDefault();
+          if (!validDrafts || busy) return;
+          pending.current = drafts.map(item => ({ ...item, title: item.title.trim(), parts: [] }));
+          setDrafts([]);
+          void upload();
+        }}>
+          {drafts.map((draft, index) => {
+            const change = (updates: Partial<Submission>) => setDrafts(current => current.map((item, position) => position === index ? { ...item, ...updates } : item));
+            return <fieldset key={index} className="ereza-review-fields">
+              <legend>{draft.file.name}</legend>
+              <label>Video title<Input required maxLength={180} value={draft.title} onChange={event => change({ title: event.target.value })} /></label>
+              <label>Format<select value={draft.format} onChange={event => change({ format: event.target.value as ReviewFormat })}><option>Reel</option><option>Story</option></select></label>
+              <label>Planned posting day<select required value={draft.plannedDate} onChange={event => change({ plannedDate: event.target.value })}>
+                {!allowedDays.includes(draft.plannedDate) && <option disabled value={draft.plannedDate}>Choose a new day</option>}
+                {[0, 7].map(offset => <optgroup key={offset} label={offset === 0 ? 'This week' : 'Next week'}>
+                  {STORY_DAYS.map((_, index) => <option key={index} value={allowedDays[offset + index]}>{storyDayLabel(currentWeek, offset + index)}{allowedDays[offset + index] === today ? ' · Today' : ''}</option>)}
+                </optgroup>)}
+              </select></label>
+            </fieldset>;
+          })}
+          <div className="ereza-review-submit-actions"><Button type="button" variant="outline" onClick={() => setDrafts([])}>Cancel</Button><Button type="submit" disabled={!validDrafts || busy}><Upload />Upload for review</Button></div>
+        </form>
+      </DialogContent>
+    </Dialog>
+    <AlertDialog open={Boolean(deleteTarget)} onOpenChange={open => { if (!open && !deleting) setDeleteTarget(null); }}>
+      <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Delete video?</AlertDialogTitle><AlertDialogDescription>{deleteTarget?.title} will be removed from Ereza Stories/ Reels for everyone.</AlertDialogDescription></AlertDialogHeader>
+        {deleteError && <p role="alert" className="ereza-review-error">{deleteError}</p>}
+        <AlertDialogFooter><AlertDialogCancel disabled={deleting}>Keep video</AlertDialogCancel><Button variant="destructive" disabled={deleting} onClick={() => void remove()}>{deleting ? 'Deleting…' : 'Delete video'}</Button></AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
     <Dialog open={Boolean(selected)} onOpenChange={open => { if (!open) setSelected(null); }}>
-      {selected && <DialogContent className="ereza-review-dialog"><DialogHeader><DialogTitle>{selected.title}</DialogTitle><DialogDescription>Expires {date.format(selected.expiresAt)}</DialogDescription></DialogHeader>
+      {selected && <DialogContent className="ereza-review-dialog"><DialogHeader><DialogTitle>{selected.title}</DialogTitle><DialogDescription>{selected.plannedDate ? `${selected.format || 'Video'} · Planned ${postingLabel(selected.plannedDate)} · ` : ''}Expires {date.format(selected.expiresAt)}</DialogDescription></DialogHeader>
         <video key={selected.id} src={path + '/' + selected.id} controls autoPlay playsInline preload="metadata" onError={() => setLoadError('That video could not be played. It may have expired.')} />
       </DialogContent>}
     </Dialog>

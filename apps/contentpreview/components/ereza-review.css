@@ -18,6 +18,18 @@
 .ereza-review-empty h2, .ereza-review-day h2 { font: 25px/1.15 var(--font-editorial), Georgia, serif; color: #293228; }
 .ereza-review-day { margin-block: 24px; }
 .ereza-review-day h2 { margin-bottom: 10px; }
+.ereza-review-week { display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap; padding-block: 14px; border-bottom: 1px solid #dcdfd5; }
+.ereza-review-week [role="group"] { display: flex; flex-wrap: wrap; gap: 3px; padding: 3px; border-radius: 6px; background: #e9ede3; }
+.ereza-review-week button { min-height: 39px; padding-inline: 11px; border-radius: 4px; color: #495745; font-size: 13px; cursor: pointer; }
+.ereza-review-week button[aria-pressed="true"] { background: #364936; color: #faf9f3; }
+.ereza-review-week button:focus-visible { outline: 2px solid #5f724e; outline-offset: 2px; }
+.ereza-review-week p { display: flex; align-items: center; gap: 7px; color: #596654; font-size: 13px; }
+.ereza-review-today { margin-left: 9px; padding: 3px 7px; border-radius: 4px; background: #e4ecdd; color: #40573d; font: 600 11px/1.2 var(--font-sans), sans-serif; vertical-align: middle; }
+.ereza-review-plans { display: grid; gap: 6px; max-width: 670px; margin-bottom: 10px; }
+.ereza-review-plans li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px; border-left: 2px solid #7b8f70; background: #e9ede3; }
+.ereza-review-plans li > span { min-width: 56px; font-size: 12px; color: #43563e; font-variant-numeric: tabular-nums; }
+.ereza-review-plans strong { display: block; font-size: 14px; overflow-wrap: anywhere; }
+.ereza-review-plans small { font-size: 12px; color: #52604d; }
 .ereza-review-row { display: grid; grid-auto-flow: column; grid-auto-columns: clamp(136px, 25vw, 215px); gap: 12px; overflow-x: auto; padding: 3px 3px 10px; scroll-snap-type: x proximity; }
 .ereza-review-tile { position: relative; min-width: 0; scroll-snap-align: start; }
 .ereza-review-card { display: grid; gap: 6px; min-width: 0; width: 100%; text-align: left; cursor: pointer; }

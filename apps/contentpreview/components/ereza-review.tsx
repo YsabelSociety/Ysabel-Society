@@ -5,11 +5,12 @@ import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { UploadProgress } from '@/components/upload-status';
-import { storyDate, storyDayLabel, STORY_DAYS } from '@/lib/stories';
+import { shortDate, storyDate, storyDayLabel, weekTitle, STORY_DAYS } from '@/lib/stories';
 import './ereza-review.css';
 
 type ReviewFormat = 'Story' | 'Reel';
 type Review = { id: string; title: string; uploader: string; uploadedAt: number; expiresAt: number; plannedDate?: string | null; format?: ReviewFormat | null };
+type ScheduleItem = { id: string; date: string; time: string; venue: string; title: string; format: string; status: string };
 type Submission = { file: File; title: string; plannedDate: string; format: ReviewFormat };
 type UploadTask = Submission & { prepared?: File; id?: string; partBytes?: number; parts: { partNumber: number; etag: string }[] };
 type Progress = { title: string; phase: string; index: number; total: number; percent?: number };
@@ -43,6 +44,8 @@ function sendPart(url: string, token: string, chunk: Blob, onProgress: (bytes: n
 
 export default function ErezaReview({ token, canUpload, active, today, prepareVideo }: { token: string; canUpload: boolean; active: boolean; today: string; prepareVideo: (file: File) => Promise<File> }) {
   const [videos, setVideos] = useState<Review[]>([]);
+  const [schedule, setSchedule] = useState<ScheduleItem[]>([]);
+  const [browsingWeek, setBrowsingWeek] = useState<'current' | 'next' | 'other'>('current');
   const [selected, setSelected] = useState<Review | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -69,13 +72,14 @@ export default function ErezaReview({ token, canUpload, active, today, prepareVi
       const data = await response.json();
       if (revision === listRevision.current) {
         setVideos(data.reviews);
+        setSchedule(Array.isArray(data.schedule) ? data.schedule : []);
         setLoadError('');
       }
     } catch { if (revision === listRevision.current) setLoadError('Could not load review videos. Please retry.'); }
     finally { setLoading(false); }
   }, [token]);
   useEffect(() => {
-    if (!active) { setSelected(null); return; }
+    if (!active) { setSelected(null); setBrowsingWeek('current'); return; }
     void read();
     const tick = window.setInterval(() => {
       const now = Date.now();
@@ -159,6 +163,7 @@ export default function ErezaReview({ token, canUpload, active, today, prepareVi
         const { review } = await send('/' + task.id, task.parts);
         listRevision.current++;
         setVideos(current => [review, ...current.filter(video => video.id !== review.id)]);
+        setBrowsingWeek(plannedDate >= storyDate(currentWeek, 7) ? 'next' : 'current');
         pending.current.shift();
         done++;
       }
@@ -172,13 +177,28 @@ export default function ErezaReview({ token, canUpload, active, today, prepareVi
       setBusy(false);
     }
   }
-  const groups = new Map<string, Review[]>();
-  for (const video of videos) {
-    const key = video.plannedDate || day.format(video.uploadedAt);
-    const items = groups.get(key);
-    if (items) items.push(video);
-    else groups.set(key, [video]);
+  const weekStart = storyDate(currentWeek, browsingWeek === 'next' ? 7 : 0);
+  const endOfWeek = storyDate(weekStart, 6);
+  const outsideDates = videos.some(video => !video.plannedDate || !allowedDays.includes(video.plannedDate));
+  const groups = new Map<string, { plans: ScheduleItem[]; clips: Review[] }>();
+  const groupFor = (key: string) => {
+    let group = groups.get(key);
+    if (!group) { group = { plans: [], clips: [] }; groups.set(key, group); }
+    return group;
+  };
+  for (const plan of schedule) {
+    if (browsingWeek !== 'other' && plan.date >= weekStart && plan.date <= endOfWeek) groupFor(plan.date).plans.push(plan);
   }
+  for (const video of videos) {
+    const key = video.plannedDate;
+    if (browsingWeek === 'other' ? !key || !allowedDays.includes(key) : key && key >= weekStart && key <= endOfWeek) {
+      groupFor(key || '').clips.push(video);
+    }
+  }
+  const formatWeek = (date: string) => {
+    const week = mondayOf(date);
+    return `${weekTitle(week, currentWeek)} · ${shortDate(week)}–${shortDate(storyDate(week, 6))}`;
+  };
   return <section className="ereza-review">
     <header className="ereza-review-header">
       <div><h1>Ereza Stories/ Reels</h1><p>Videos are available for review for seven days after upload.</p></div>
@@ -203,17 +223,30 @@ export default function ErezaReview({ token, canUpload, active, today, prepareVi
     {message && <p className="ereza-review-status" role="status"><Check size={16} />{message}</p>}
     {loadError && <p className="ereza-review-error" role="alert">{loadError}</p>}
     {uploadError && <div className="ereza-review-error" role="alert"><p>{uploadError}</p><Button disabled={busy} variant="outline" onClick={() => void upload()}>Retry upload</Button></div>}
-    {loading ? <p className="ereza-review-empty" role="status">Loading review videos…</p> : !videos.length && !loadError && <div className="ereza-review-empty"><Video /><h2>No videos to review yet</h2><p>{canUpload ? 'Upload a story or reel to share it with the review team.' : 'New uploads from Ereza will appear here.'}</p></div>}
-    {Array.from(groups).sort(([a], [b]) => a.localeCompare(b)).map(([key, items]) => <section className="ereza-review-day" key={key}>
-      <h2>{postingLabel(key)}</h2>
-      <div className="ereza-review-row">{items.map(video => <article className="ereza-review-tile" key={video.id}>
+    <div className="ereza-review-week">
+      <div role="group" aria-label="Review schedule week">
+        <button type="button" aria-pressed={browsingWeek === 'current'} onClick={() => setBrowsingWeek('current')}>This week</button>
+        <button type="button" aria-pressed={browsingWeek === 'next'} onClick={() => setBrowsingWeek('next')}>Next week</button>
+        {(outsideDates || browsingWeek === 'other') && <button type="button" aria-pressed={browsingWeek === 'other'} onClick={() => setBrowsingWeek('other')}>Other videos</button>}
+      </div>
+      {browsingWeek !== 'other' && <p><CalendarDays size={16} />{shortDate(weekStart)}–{shortDate(endOfWeek)} · {endOfWeek.slice(0, 4)} · Prishtina time</p>}
+    </div>
+    {loading ? <p className="ereza-review-empty" role="status">Loading review schedule…</p> : !groups.size && !loadError && <div className="ereza-review-empty"><Video /><h2>{browsingWeek === 'other' ? 'No other videos to review' : `Nothing planned ${browsingWeek === 'next' ? 'next' : 'this'} week`}</h2></div>}
+    {Array.from(groups).sort(([a], [b]) => a.localeCompare(b)).map(([key, { plans, clips }]) => <section className="ereza-review-day" key={key}>
+      <h2>{key ? postingLabel(key) : 'No posting day set'}{key === today && <span className="ereza-review-today">Today</span>}</h2>
+      {plans.length > 0 && <ul className="ereza-review-plans" aria-label={'Calendar Plan for ' + postingLabel(key)}>{plans.map(plan => <li key={plan.id}>
+        <span>{plan.time || 'Time TBD'}</span>
+        <div><strong>{plan.title}</strong><small>{plan.venue} · {plan.format}</small></div>
+        <small>{plan.status}</small>
+      </li>)}</ul>}
+      {clips.length > 0 && <div className="ereza-review-row">{clips.map(video => <article className="ereza-review-tile" key={video.id}>
         <button type="button" className="ereza-review-card" onClick={() => { if (video.expiresAt > Date.now()) setSelected(video); }}>
           <span className="ereza-review-poster"><CirclePlay /></span><strong>{video.title}</strong>
-          <span><CalendarDays />{video.plannedDate ? `${video.format || 'Video'} · Planned ${postingLabel(video.plannedDate)}` : 'No posting day set'}</span>
+          <span><CalendarDays />{video.plannedDate ? `${video.format || 'Video'} · Planned ${postingLabel(video.plannedDate)}` : `Uploaded ${date.format(video.uploadedAt)}`}</span>
           <span><Clock3 />Expires {date.format(video.expiresAt)}</span>
         </button>
         {canUpload && <button type="button" className="ereza-review-delete" aria-label={'Delete ' + video.title} title="Delete video" onClick={() => { setDeleteError(''); setDeleteTarget(video); }}><Trash2 size={16} /></button>}
-      </article>)}</div>
+      </article>)}</div>}
     </section>)}
     <Dialog open={drafts.length > 0} onOpenChange={open => { if (!open) setDrafts([]); }}>
       <DialogContent className="ereza-review-submit">
@@ -250,7 +283,7 @@ export default function ErezaReview({ token, canUpload, active, today, prepareVi
       </AlertDialogContent>
     </AlertDialog>
     <Dialog open={Boolean(selected)} onOpenChange={open => { if (!open) setSelected(null); }}>
-      {selected && <DialogContent className="ereza-review-dialog"><DialogHeader><DialogTitle>{selected.title}</DialogTitle><DialogDescription>{selected.plannedDate ? `${selected.format || 'Video'} · Planned ${postingLabel(selected.plannedDate)} · ` : ''}Expires {date.format(selected.expiresAt)}</DialogDescription></DialogHeader>
+      {selected && <DialogContent className="ereza-review-dialog"><DialogHeader><DialogTitle>{selected.title}</DialogTitle><DialogDescription>{selected.plannedDate ? `${selected.format || 'Video'} · ${postingLabel(selected.plannedDate)} · ${formatWeek(selected.plannedDate)} · ` : ''}Expires {date.format(selected.expiresAt)}</DialogDescription></DialogHeader>
         <video key={selected.id} src={path + '/' + selected.id} controls autoPlay playsInline preload="metadata" onError={() => setLoadError('That video could not be played. It may have expired.')} />
       </DialogContent>}
     </Dialog>

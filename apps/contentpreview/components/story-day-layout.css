@@ -81,7 +81,7 @@
 .stories--mobile .stories-days button,
 .stories--mobile.stories--viewer .stories-days button {
   min-width: 0;
-  min-height: 48px;
+  min-height: 59px;
   align-items: center;
   justify-content: center;
   gap: 3px;
@@ -90,9 +90,30 @@
   font-size: 10px;
   line-height: 1.1;
 }
+.stories-days .stories-day-button {
+  display: grid;
+  grid-template-rows: auto auto 18px;
+  justify-items: start;
+  align-content: start;
+}
+.stories-day-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 19px;
+  height: 18px;
+  padding-inline: 5px;
+  border-radius: 9px;
+  background: #3d5033;
+  color: #fafaf3;
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.stories--mobile .stories-days .stories-day-button { justify-items: center; align-content: center; }
 .stories--mobile .stories-days button strong { font-size: 13px; font-weight: 600; }
-.stories--mobile .stories-days i { width: 4px; height: 4px; border-radius: 50%; }
-.stories--mobile .stories-days i.has-stories { background: #5d7053; }
 .stories--mobile .stories-edit-toolbar { padding: 0 0 12px; }
 .stories--mobile .stories-edit-toolbar > div { gap: 7px; flex-wrap: wrap; }
 .stories--mobile .stories-layout { flex-direction: column; gap: 16px; }

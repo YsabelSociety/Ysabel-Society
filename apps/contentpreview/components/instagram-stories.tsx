@@ -282,15 +282,21 @@ export default function InstagramStories({ assets, token, canEdit, mobile, onUpl
       <div className="stories-week-shortcuts"><button disabled={busy || loading} aria-pressed={week.weekStart === currentWeek} onClick={() => selectWeek(currentWeek)}>This week</button><button disabled={busy || loading} aria-pressed={week.weekStart === storyDate(currentWeek, 7)} onClick={() => selectWeek(storyDate(currentWeek, 7))}>Next week</button><label>Choose date<input aria-label="Choose story week by date" type="date" value={week.weekStart} disabled={busy || loading} onChange={event => { if (event.target.value) selectWeek(weekOf(new Date(event.target.value + 'T12:00:00'))); }} /></label>{weeks.length > 0 && <select aria-label="Saved story weeks" value={weeks.some(item => item.weekStart === week.weekStart) ? week.weekStart : ''} disabled={busy || loading} onChange={event => event.target.value && selectWeek(event.target.value)}><option value="">Saved weeks</option>{weeks.map(item => <option key={item.weekStart} value={item.weekStart}>{shortDate(item.weekStart)} {item.weekStart.slice(0, 4)} · {item.count} stories{item.publishedAt ? ' · Published' : ' · Draft'}</option>)}</select>}</div>
     </div>
     <nav className="stories-days" aria-label="Filter stories by day">
-      <button aria-pressed={day === null} onClick={() => chooseDay(null)}>All days{!mobile && <span>{activeItems.length}</span>}</button>
-      {groups.map(group => (
-        <button key={group.day} aria-pressed={day === group.day} onClick={() => chooseDay(group.day)}
-          aria-label={`${storyDayLabel(week.weekStart, group.day)}, ${group.items.length} ${group.items.length === 1 ? 'story' : 'stories'}`}>
-          <span>{group.name.slice(0, 3)}</span>
-          <strong>{mobile ? Number(storyDate(week.weekStart, group.day).slice(-2)) : shortDate(storyDate(week.weekStart, group.day))}</strong>
-          {mobile ? <i className={group.items.length ? 'has-stories' : ''} /> : <small>{group.items.length} {group.items.length === 1 ? 'story' : 'stories'}</small>}
-        </button>
-      ))}
+      <button aria-pressed={day === null} onClick={() => chooseDay(null)}>All days{!mobile && activeItems.length > 0 && <span>{activeItems.length}</span>}</button>
+      {groups.map(group => {
+        const count = group.items.length;
+        const date = storyDate(week.weekStart, group.day);
+        const dateLabel = storyDayLabel(week.weekStart, group.day);
+        const storyLabel = `${count} ${count === 1 ? 'story' : 'stories'}`;
+        return (
+          <button className="stories-day-button" key={group.day} aria-pressed={day === group.day} onClick={() => chooseDay(group.day)}
+            aria-label={count > 0 ? `${dateLabel}, ${storyLabel}` : dateLabel}>
+            <span>{group.name.slice(0, 3)}</span>
+            <strong>{mobile ? Number(date.slice(-2)) : shortDate(date)}</strong>
+            {count > 0 && <span className="stories-day-count" aria-hidden="true">{mobile ? count : storyLabel}</span>}
+          </button>
+        );
+      })}
     </nav>
     {error && <div className="stories-error" role="alert"><span>{error}</span><Button variant="outline" onClick={() => { if (dirty.current) void save().catch(() => undefined); else void loadWeek(week.weekStart); }}>Retry</Button></div>}
     {editing && canEdit && <div className="stories-edit-toolbar">

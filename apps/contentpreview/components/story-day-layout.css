@@ -152,7 +152,56 @@
 .stories--mobile .story-card-image { cursor: pointer; }
 .stories--mobile .story-editor { scroll-margin: 12px; }
 .story-day .story-card-tools button { min-height: 38px; }
+
+.story-view-toggle { width: fit-content; margin: 0 0 15px; }
+.story-view-toggle button { min-height: 38px; }
+.story-agenda { max-width: 760px; margin-inline: auto; }
+.story-agenda-heading, .story-agenda-day header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+.story-agenda-heading { padding-bottom: 10px; border-bottom: 1px solid #bfc6b6; }
+.story-agenda-heading h2 { margin: 0; font: 32px/1.05 var(--font-editorial), Georgia, serif; }
+.story-agenda-heading > span, .story-agenda-day header time { flex-shrink: 0; color: #58614f; font-size: 12px; }
+.story-agenda-days { display: grid; gap: 14px; margin-block: 14px; }
+.story-agenda-day { padding: 13px; border: 1px solid #d8ddcf; background: #f6f6ef; border-radius: 5px; }
+.story-agenda-day header { padding: 0 3px 8px; }
+.story-agenda-day h3 { margin: 0; font: 26px/1.1 var(--font-editorial), Georgia, serif; }
+.story-agenda-day h3 span {
+  margin-inline-start: 9px;
+  padding: 3px 7px;
+  border-radius: 4px;
+  background: #e3eadb;
+  color: #435a3b;
+  font: 600 11px/1.2 var(--font-sans), sans-serif;
+  vertical-align: middle;
+}
+.story-agenda-day li { border-top: 1px solid #dfe3d7; }
+.story-agenda-day li button {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 7px 4px;
+  text-align: left;
+  cursor: pointer;
+}
+.story-agenda-day li button:hover { background: #ebeee3; }
+.story-agenda-day li :is(time, button > span) { font-size: 12px; color: #55644c; font-variant-numeric: tabular-nums; }
+.story-agenda-day li strong { font-size: 14px; font-weight: 550; overflow-wrap: anywhere; }
+.story-agenda-day li svg { width: 18px; color: #52674a; }
+.story-agenda-earlier { border-top: 1px solid #d8ddcf; }
+.story-agenda-earlier summary { padding-block: 13px; cursor: pointer; color: #55644c; font-size: 13px; }
+.story-agenda-empty { padding-block: 19px; color: #55614d; font-size: 14px; }
 @media (max-width: 760px) {
   .topbar > .stories-topbar-title { min-width: 0; width: auto; }
   .stories-topbar-title .board-name { max-width: none; }
+  .stories--viewer .stories-week-shortcuts { flex-basis: 100%; }
+  .stories--viewer .stories-week-shortcuts > button { display: inline-block; min-height: 36px; }
+  .stories--viewer .stories-week-shortcuts > label { display: none; }
+  .story-agenda-heading h2 { font-size: 29px; }
 }

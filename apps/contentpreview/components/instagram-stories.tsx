@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { MediaThumbnail, useMediaVisibility } from '@/components/media-preview';
 import MediaFileDrop from '@/components/media-file-drop';
+import { useCalendarToday } from '@/lib/calendar-today';
 import { groupStoriesByDay, moveStory, shortDate, STORY_DAYS, storyDate, storyDayLabel, weekOf, weekTitle, type StoryItem } from '@/lib/stories';
 import { storyWeekLoader, type StoryMediaAsset as Media, type StoryWeek as Week, type StoryWeekSummary as WeekSummary } from '@/lib/story-week-loader';
 import './instagram-stories.css';
@@ -29,6 +30,31 @@ function StoryMedia({ asset, fit = 'cover', full = false, onReady, onEnded }: { 
 function StoryThumbnail({ asset, fit }: { asset: Media; fit: StoryItem['fit'] }) {
   const { ref, visible } = useMediaVisibility(true);
   return <span className="story-thumbnail" ref={ref}>{visible && <StoryMedia asset={asset} fit={fit} />}</span>;
+}
+
+function StoryAgenda({ days, weekStart, today, onPreview }: {
+  days: ReturnType<typeof groupStoriesByDay>;
+  weekStart: string;
+  today: string;
+  onPreview: (id: string) => void;
+}) {
+  return <div className="story-agenda-days">{days.map(group => {
+    const date = storyDate(weekStart, group.day);
+    const stories = group.items.map((item, index) => ({ item, title: item.title || `Story ${index + 1}` }))
+      .sort((a, b) => (a.item.time || '24:00').localeCompare(b.item.time || '24:00'));
+    return <section className="story-agenda-day" key={date}>
+      <header>
+        <h3>{group.name}{date === today && <span>Today</span>}</h3>
+        <time dateTime={date}>{shortDate(date)}</time>
+      </header>
+      <ul>{stories.map(({ item, title }) => <li key={item.id}>
+        <button type="button" onClick={() => onPreview(item.id)} aria-label={`Preview ${title}, ${group.name}${item.time ? ' at ' + item.time : ''}`}>
+          {item.time ? <time dateTime={`${date}T${item.time}`}>{item.time}</time> : <span>Time TBD</span>}
+          <strong>{title}</strong><CirclePlay aria-hidden="true" />
+        </button>
+      </li>)}</ul>
+    </section>;
+  })}</div>;
 }
 
 function StoryPlayer({ items, assetsById, start, date, dayName, nextDay, onClose }: {
@@ -121,12 +147,15 @@ function StoryPlayer({ items, assetsById, start, date, dayName, nextDay, onClose
 }
 
 export default function InstagramStories({ assets, token, canEdit, mobile, onUpload, onFiles }: { assets: Media[]; token: string; canEdit: boolean; mobile: boolean; onUpload: () => void; onFiles: (files: File[]) => void }) {
-  const currentWeek = weekOf();
+  const today = useCalendarToday();
+  const currentWeek = weekOf(today);
   const [week, setWeek] = useState<Week>(() => blankWeek(currentWeek)), [weeks, setWeeks] = useState<WeekSummary[]>([]);
   const [loading, setLoading] = useState(true), [busy, setBusy] = useState(false), [editing, setEditing] = useState(false);
   const [error, setError] = useState(''), [saveState, setSaveState] = useState('Saved'), [selected, setSelected] = useState<string | null>(null);
   const [picker, setPicker] = useState(false), [choices, setChoices] = useState<string[]>([]), [query, setQuery] = useState(''), [page, setPage] = useState(0);
   const [preview, setPreview] = useState<string | null>(null), [day, setDay] = useState<number | null>(null);
+  const [viewerView, setViewerView] = useState<'schedule' | 'gallery'>('schedule');
+  const showSchedule = !canEdit && viewerView === 'schedule';
   const latest = useRef(week); latest.current = week;
   const timer = useRef<number | undefined>(undefined), queue = useRef<Promise<unknown>>(Promise.resolve()), dirty = useRef(false), loadingId = useRef(0), revision = useRef(0);
   const drag = useRef<StoryItem | null>(null);
@@ -143,22 +172,16 @@ export default function InstagramStories({ assets, token, canEdit, mobile, onUpl
     void task.then(() => { if (revision.current === version) { dirty.current = false; setSaveState('Saved'); setError(''); } }).catch(reason => { setSaveState('Not saved'); setError(reason.message); });
     return task;
   };
-  const loadWeek = async (value: string, choosePublished = false) => {
+  const loadWeek = async (value: string) => {
     const id = ++loadingId.current; setLoading(true); setError('');
     try {
       await save();
-      let data = await storyWeekLoader.load(value, token); if (id !== loadingId.current) return;
-      if (choosePublished && !canEdit && !data.week.published && data.weeks.length) {
-        const publishedWeeks = data.weeks.filter(item => item.publishedAt).map(item => item.weekStart).sort();
-        const nearest = publishedWeeks.find(item => item >= value) || publishedWeeks.at(-1);
-        if (nearest) data = await storyWeekLoader.load(nearest, token);
-        if (id !== loadingId.current) return;
-      }
+      const data = await storyWeekLoader.load(value, token); if (id !== loadingId.current) return;
       latest.current = data.week; setWeek(data.week); setWeeks(data.weeks); setSelected(null); setDay(null); setPreview(null); dirty.current = false; setSaveState('Saved'); setEditing(canEdit && !data.week.published);
     } catch (reason) { setError((reason as Error).message); }
     finally { if (id === loadingId.current) setLoading(false); }
   };
-  useEffect(() => { void loadWeek(currentWeek, true); return () => { loadingId.current++; window.clearTimeout(timer.current); }; }, [token]);
+  useEffect(() => { void loadWeek(currentWeek); return () => { loadingId.current++; window.clearTimeout(timer.current); }; }, [token]);
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => { if (dirty.current) { event.preventDefault(); event.returnValue = ''; } };
     window.addEventListener('beforeunload', warn); return () => window.removeEventListener('beforeunload', warn);
@@ -181,6 +204,9 @@ export default function InstagramStories({ assets, token, canEdit, mobile, onUpl
   const assetsById = useMemo(() => new Map(activeAssets?.map(asset => [asset.id, asset])), [activeAssets]);
   const groups = groupStoriesByDay(activeItems);
   const visibleDays = groups.filter(group => group.items.length > 0 && (day === null || group.day === day));
+  const isWeekAhead = day === null && week.weekStart === currentWeek;
+  const agendaDays = isWeekAhead ? visibleDays.filter(group => storyDate(week.weekStart, group.day) >= today) : visibleDays;
+  const earlierDays = isWeekAhead ? visibleDays.filter(group => storyDate(week.weekStart, group.day) < today) : [];
   const visibleItems = day === null ? activeItems : groups[day].items;
   const previewItem = activeItems.find(item => item.id === preview);
   const previewGroup = previewItem ? groups[previewItem.day] : null;
@@ -275,11 +301,11 @@ export default function InstagramStories({ assets, token, canEdit, mobile, onUpl
   );
   return <MediaFileDrop className={'stories-workspace' + (!canEdit ? ' stories--viewer' : '') + (mobile ? ' stories--mobile' : '')} onFiles={files => { if (canEdit) { onFiles(files); setEditing(true); setPicker(true); } }} disabled={!canEdit}>
     <header className="stories-heading"><div><h1>Instagram Stories</h1></div><div className="stories-header-actions">
-      {!mobile && !loading && visibleDays[0] && <Button variant="outline" onClick={() => openDay(visibleDays[0])}><CirclePlay />Play {visibleDays[0].name}</Button>}
+      {!showSchedule && !mobile && !loading && visibleDays[0] && <Button variant="outline" onClick={() => openDay(visibleDays[0])}><CirclePlay />Play {visibleDays[0].name}</Button>}
       {canEdit && <><span className="stories-save" role="status">{busy ? 'Publishing…' : editing ? saveState : 'Published'}</span><div className="sequence-view-toggle"><button aria-pressed={!editing} disabled={busy} onClick={() => { setEditing(false); setSelected(null); }}>Published</button><button aria-pressed={editing} disabled={busy} onClick={() => setEditing(true)}>Edit</button></div>{editing && <Button disabled={busy || loading} onClick={() => void publish()}><Upload />Publish week</Button>}</>}
     </div></header>
-    <div className="stories-weekbar"><div className="stories-week-switch"><button aria-label="Previous story week" disabled={busy || loading} onClick={() => selectWeek(storyDate(week.weekStart, -7))}><ChevronLeft /></button><div><h2>{weekTitle(week.weekStart)}</h2><span>{shortDate(week.weekStart)} – {shortDate(storyDate(week.weekStart, 6))} · {week.weekStart.slice(0, 4)}</span></div><button aria-label="Next story week" disabled={busy || loading} onClick={() => selectWeek(storyDate(week.weekStart, 7))}><ChevronRight /></button></div>
-      <div className="stories-week-shortcuts"><button disabled={busy || loading} aria-pressed={week.weekStart === currentWeek} onClick={() => selectWeek(currentWeek)}>This week</button><button disabled={busy || loading} aria-pressed={week.weekStart === storyDate(currentWeek, 7)} onClick={() => selectWeek(storyDate(currentWeek, 7))}>Next week</button><label>Choose date<input aria-label="Choose story week by date" type="date" value={week.weekStart} disabled={busy || loading} onChange={event => { if (event.target.value) selectWeek(weekOf(new Date(event.target.value + 'T12:00:00'))); }} /></label>{weeks.length > 0 && <select aria-label="Saved story weeks" value={weeks.some(item => item.weekStart === week.weekStart) ? week.weekStart : ''} disabled={busy || loading} onChange={event => event.target.value && selectWeek(event.target.value)}><option value="">Saved weeks</option>{weeks.map(item => <option key={item.weekStart} value={item.weekStart}>{shortDate(item.weekStart)} {item.weekStart.slice(0, 4)} · {item.count} stories{item.publishedAt ? ' · Published' : ' · Draft'}</option>)}</select>}</div>
+    <div className="stories-weekbar"><div className="stories-week-switch"><button aria-label="Previous story week" disabled={busy || loading} onClick={() => selectWeek(storyDate(week.weekStart, -7))}><ChevronLeft /></button><div><h2>{weekTitle(week.weekStart, currentWeek)}</h2><span>{shortDate(week.weekStart)} – {shortDate(storyDate(week.weekStart, 6))} · {week.weekStart.slice(0, 4)}</span></div><button aria-label="Next story week" disabled={busy || loading} onClick={() => selectWeek(storyDate(week.weekStart, 7))}><ChevronRight /></button></div>
+      <div className="stories-week-shortcuts"><button disabled={busy || loading} aria-pressed={week.weekStart === currentWeek} onClick={() => selectWeek(currentWeek)}>This week</button><button disabled={busy || loading} aria-pressed={week.weekStart === storyDate(currentWeek, 7)} onClick={() => selectWeek(storyDate(currentWeek, 7))}>Next week</button><label>Choose date<input aria-label="Choose story week by date" type="date" value={week.weekStart} disabled={busy || loading} onChange={event => { if (event.target.value) selectWeek(weekOf(event.target.value)); }} /></label>{weeks.length > 0 && <select aria-label="Saved story weeks" value={weeks.some(item => item.weekStart === week.weekStart) ? week.weekStart : ''} disabled={busy || loading} onChange={event => event.target.value && selectWeek(event.target.value)}><option value="">Saved weeks</option>{weeks.map(item => <option key={item.weekStart} value={item.weekStart}>{shortDate(item.weekStart)} {item.weekStart.slice(0, 4)} · {item.count} stories{item.publishedAt ? ' · Published' : ' · Draft'}</option>)}</select>}</div>
     </div>
     <nav className="stories-days" aria-label="Filter stories by day">
       <button aria-pressed={day === null} onClick={() => chooseDay(null)}>All days{!mobile && activeItems.length > 0 && <span>{activeItems.length}</span>}</button>
@@ -299,6 +325,10 @@ export default function InstagramStories({ assets, token, canEdit, mobile, onUpl
       })}
     </nav>
     {error && <div className="stories-error" role="alert"><span>{error}</span><Button variant="outline" onClick={() => { if (dirty.current) void save().catch(() => undefined); else void loadWeek(week.weekStart); }}>Retry</Button></div>}
+    {!canEdit && <div className="story-view-toggle sequence-view-toggle" role="group" aria-label="Stories view">
+      <button type="button" aria-pressed={showSchedule} onClick={() => setViewerView('schedule')}>Schedule</button>
+      <button type="button" aria-pressed={!showSchedule} onClick={() => setViewerView('gallery')}>Story previews</button>
+    </div>}
     {editing && canEdit && <div className="stories-edit-toolbar">
       {!mobile && <span>Drag to reorder · Select a story to set its day and time</span>}
       <div>
@@ -306,7 +336,16 @@ export default function InstagramStories({ assets, token, canEdit, mobile, onUpl
         <Button variant="outline" disabled={busy || loading} onClick={() => { setPicker(true); onUpload(); }}><Upload />{mobile ? 'Upload' : 'Upload stories'}</Button>
       </div>
     </div>}
-    {loading ? <div className="stories-empty" role="status">Opening your story week…</div> : (
+    {loading ? <div className="stories-empty" role="status">Opening your story week…</div> : showSchedule ? (
+      <section className="story-agenda" aria-labelledby="story-agenda-title">
+        <header className="story-agenda-heading"><h2 id="story-agenda-title">{isWeekAhead ? 'Week ahead' : day === null ? 'Story schedule' : STORY_DAYS[day]}</h2><span>Prishtina time</span></header>
+        {agendaDays.length ? <StoryAgenda days={agendaDays} weekStart={week.weekStart} today={today} onPreview={setPreview} /> :
+          !error && <p className="story-agenda-empty">{isWeekAhead ? 'No stories scheduled for the rest of this week.' : day === null ? 'No stories published for this week.' : 'No stories scheduled for this day.'}</p>}
+        {earlierDays.length > 0 && <details className="story-agenda-earlier"><summary>Earlier this week</summary>
+          <StoryAgenda days={earlierDays} weekStart={week.weekStart} today={today} onPreview={setPreview} />
+        </details>}
+      </section>
+    ) : (
       <div className="stories-layout">
         {mobile ? (
           <div className="story-day-list">

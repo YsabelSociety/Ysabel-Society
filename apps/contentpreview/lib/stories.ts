@@ -1,9 +1,10 @@
+import { calendarToday } from './calendar-today';
+
 export type StoryItem = { id: string; mediaId: string; title: string; day: number; time: string; caption: string; fit: 'cover' | 'contain'; duration: number };
 export const STORY_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-export function weekOf(value = new Date()) {
-  const date = new Date(Date.UTC(value.getFullYear(), value.getMonth(), value.getDate()));
-  date.setUTCDate(date.getUTCDate() - (date.getUTCDay() + 6) % 7);
-  return date.toISOString().slice(0, 10);
+export function weekOf(value = calendarToday()) {
+  const date = new Date(value + 'T12:00:00Z');
+  return storyDate(value, -((date.getUTCDay() + 6) % 7));
 }
 export function storyDate(week: string, offset: number) {
   const date = new Date(week + 'T12:00:00Z'); date.setUTCDate(date.getUTCDate() + offset);

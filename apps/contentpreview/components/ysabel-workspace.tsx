@@ -52,6 +52,8 @@ import { createWorkspaceLoader } from '@/lib/workspace-loader';
 import { restoreRememberedSession } from '@/lib/remembered-session';
 import { storyWeekLoader } from '@/lib/story-week-loader';
 import { weekOf } from '@/lib/stories';
+import { calendarDays, shiftMonth, validMonth } from '@/lib/ereza-planning';
+import { calendarToday, useCalendarToday } from '@/lib/calendar-today';
 import { FEED_SIZE, emptyFeed, readStoredFeed, readStoredFeedRows, workspacePayload, writeStoredFeed } from '@/lib/feed-layout';
 
 const loadOccasions = () => import('@/components/occasions-calendar');
@@ -86,6 +88,7 @@ type Asset = {
 type Board = { id: string; name: string; archived: boolean; createdAt?: number; updatedAt?: number };
 type Version = { id: string; boardId: string; name: string; snapshot: string; createdAt: number };
 type CalendarNote = { boardId: string; noteDate: string; body: string; updatedAt: number };
+type NoteSelection = { month: string; date: string; boardId?: string };
 type Publication = { boardId: string; snapshot: string; publishedAt: number | string };
 type CommunityCaption = { id: string; text: string };
 type CaptionPool = { available: string[]; used: string[] };
@@ -591,18 +594,15 @@ const categories = ['Ysabel Society', 'Asian', 'Italian', 'Bar', 'Events', 'Soci
 const statuses = ['Concept', 'Selected', 'Editing', 'Approved', 'Scheduled', 'Published'];
 const monthNames = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 
-function getBoardCalendar(name?: string) {
-  const now = new Date();
+function getBoardCalendar(name?: string, fallbackDate = calendarToday()) {
   const monthFromName = monthNames.findIndex((month) => (name || '').toLowerCase().includes(month.toLowerCase()));
   const yearFromName = Number((name || '').match(/\b(?:19|20|21|22)\d{2}\b/)?.[0]);
-  const month = monthFromName >= 0 ? monthFromName : now.getMonth();
-  const year = Number.isFinite(yearFromName) && yearFromName > 0 ? yearFromName : now.getFullYear();
-  const days = new Date(year, month + 1, 0).getDate();
-  const first = (new Date(year, month, 1).getDay() + 6) % 7;
-  const cells = Math.ceil((first + days) / 7) * 7;
-  const dateForDay = (day: number) => `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-  return { year, month, days, first, cells, label: `${monthNames[month]} ${year}`, dateForDay };
+  const month = monthFromName >= 0 ? monthFromName : Number(fallbackDate.slice(5, 7)) - 1;
+  const year = yearFromName || Number(fallbackDate.slice(0, 4));
+  return { year, month };
 }
+const noteDateLabel = (date: string, options: Intl.DateTimeFormatOptions) =>
+  new Date(date + 'T12:00:00Z').toLocaleDateString('en-US', { ...options, timeZone: 'UTC' });
 const instagramProfile = {
   username: 'ysabelsociety',
   name: 'Ysabel Society',
@@ -1302,7 +1302,8 @@ export default function YsabelWorkspace() {
   const [captionActionMessage, setCaptionActionMessage] = useState('');
   const [selectedCaptionIds, setSelectedCaptionIds] = useState<string[]>([]);
   const [captionBulkText, setCaptionBulkText] = useState('');
-  const [selectedNoteDate, setSelectedNoteDate] = useState('month');
+  const today = useCalendarToday();
+  const [noteSelection, setNoteSelection] = useState<NoteSelection | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [openCoverForId, setOpenCoverForId] = useState<string | null>(null);
   const [galleryPreviewId, setGalleryPreviewId] = useState<string | null>(null);
@@ -1342,11 +1343,12 @@ export default function YsabelWorkspace() {
   const carouselInput = useRef<HTMLInputElement>(null);
   const coverInput = useRef<HTMLInputElement>(null);
   const coverUploadTarget = useRef<{ id: string; boardId: string } | null>(null);
-  const noteSaveTimer = useRef<number | null>(null);
+  const noteSaveTimers = useRef(new Map<string, number>());
+  const latestNoteWrites = useRef(new Map<string, symbol>());
+  const openingMonths = useRef(new Map<string, Promise<Board>>());
   const assetSaveTimers = useRef(new Map<string, number>());
   const persistenceQueue = useRef<Promise<void>>(Promise.resolve());
   const saveRevision = useRef(0);
-  const pendingNoteDate = useRef<string | null>(null);
   const pointerDrag = useRef<{ source: DragSource; pointerId: number; startX: number; startY: number; active: boolean } | null>(null);
   const suppressDragClickUntil = useRef(0);
   const captionActionTimer = useRef<number | null>(null);
@@ -1365,9 +1367,28 @@ export default function YsabelWorkspace() {
   const postAsset = postId ? displayById.get(postId) || null : null;
   const used = useMemo(() => new Set(Object.values(feeds).flat().filter(Boolean)), [feeds]);
   const calendar = useMemo(() => getBoardCalendar(activeBoard?.name), [activeBoard?.name]);
-  const activeNotes = useMemo(() => notes.filter((note) => note.boardId === activeBoardId), [notes, activeBoardId]);
-  const savedNotes = useMemo(() => notes.filter((note) => note.body.trim()).sort((left, right) => right.updatedAt - left.updatedAt), [notes]);
-  const noteBody = activeNotes.find((note) => note.noteDate === selectedNoteDate)?.body || '';
+  const notesMonth = noteSelection?.month || today.slice(0, 7);
+  const notesMonthLabel = noteDateLabel(notesMonth + '-01', { month: 'long', year: 'numeric' });
+  const matchingBoards = boards.filter(board => board.name.toLowerCase() === notesMonthLabel.toLowerCase());
+  const monthlyNotesBoard = matchingBoards.find(board => !board.archived) || matchingBoards[0];
+  const selectedNoteDate = noteSelection?.date || today;
+  const savedNotes = useMemo(() => notes.filter(note => note.body.trim()).sort((left, right) =>
+    Number(right.noteDate === today) - Number(left.noteDate === today) || right.updatedAt - left.updatedAt), [notes, today]);
+  const datedNotes = useMemo(() => {
+    const byDate = new Map<string, CalendarNote>();
+    for (const note of notes) {
+      if (note.noteDate === 'month') continue;
+      const existing = byDate.get(note.noteDate);
+      if (!existing || note.boardId === monthlyNotesBoard?.id ||
+        (existing.boardId !== monthlyNotesBoard?.id && note.updatedAt > existing.updatedAt)) byDate.set(note.noteDate, note);
+    }
+    return byDate;
+  }, [notes, monthlyNotesBoard?.id]);
+  const selectedNoteBoardId = noteSelection?.boardId
+    || (selectedNoteDate === 'month' ? undefined : datedNotes.get(selectedNoteDate)?.boardId)
+    || monthlyNotesBoard?.id || `month-${notesMonth}`;
+  const noteBody = notes.find(note => note.boardId === selectedNoteBoardId && note.noteDate === selectedNoteDate)?.body || '';
+  const monthOverviewBoardId = monthlyNotesBoard?.id || `month-${notesMonth}`;
 
   const authFetch = (input: RequestInfo | URL, init: RequestInit = {}) => {
     const headers = new Headers(init.headers);
@@ -1454,8 +1475,6 @@ export default function YsabelWorkspace() {
     return () => { cancelled = true; };
   }, [authState, authToken, connectionAttempt]);
 
-  useEffect(() => { setSelectedNoteDate(pendingNoteDate.current || 'month'); pendingNoteDate.current = null; }, [activeBoardId]);
-
   useEffect(() => {
     if (!workspaceReady || !canEdit) return;
     const payload = { pools: captionStore, captions: captionCatalog };
@@ -1467,7 +1486,7 @@ export default function YsabelWorkspace() {
   }, [activeBoardId, section]);
 
   useEffect(() => () => {
-    if (noteSaveTimer.current) window.clearTimeout(noteSaveTimer.current);
+    for (const timer of noteSaveTimers.current.values()) window.clearTimeout(timer);
     if (captionActionTimer.current) {
       window.clearTimeout(captionActionTimer.current);
       captionActionTimer.current = null;
@@ -1603,22 +1622,62 @@ export default function YsabelWorkspace() {
     setAssets([]); setBoards([]); setFeeds({}); setNotes([]); setPublications([]);
   };
 
+  const ensureMonthlyBoard = (key: string) => {
+    const pending = openingMonths.current.get(key);
+    if (pending) return pending;
+    const [year, number] = key.split('-').map(Number);
+    const request = (async () => {
+      const response = await authFetch('/contentpreview/api/workspace', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'ensure-month', year, month: number - 1 }),
+      });
+      if (!response.ok) throw await mediaRequestError(response, 'Open month');
+      const data = await response.json() as { board: Board; publication: Publication; positions: WorkspaceData['positions'] };
+      setBoards(current => [data.board, ...current.filter(board => board.id !== data.board.id)]);
+      setFeeds(current => ({ ...current, [data.board.id]: current[data.board.id] || readStoredFeedRows(data.positions) }));
+      setPublications(current => current.some(item => item.boardId === data.board.id) ? current : [...current, data.publication]);
+      setCaptionStore(current => ({ ...current, [data.board.id]: current[data.board.id] || { available: Object.keys(captionCatalog), used: [] } }));
+      return data.board;
+    })().finally(() => openingMonths.current.delete(key));
+    openingMonths.current.set(key, request);
+    return request;
+  };
+
   const updateNote = (body: string) => {
+    const boardId = selectedNoteBoardId, noteDate = selectedNoteDate, month = notesMonth;
+    const key = boardId + ':' + noteDate;
+    const write = Symbol();
+    latestNoteWrites.current.set(key, write);
+    const existingBoard = boards.some(board => board.id === boardId);
     const updatedAt = Date.now();
     setNotes((current) => {
-      const exists = current.some((note) => note.boardId === activeBoardId && note.noteDate === selectedNoteDate);
-      if (!exists) return [...current, { boardId: activeBoardId, noteDate: selectedNoteDate, body, updatedAt }];
-      return current.map((note) => note.boardId === activeBoardId && note.noteDate === selectedNoteDate ? { ...note, body, updatedAt } : note);
+      const next = { boardId, noteDate, body, updatedAt };
+      return [...current.filter(note => note.boardId !== boardId || note.noteDate !== noteDate), next];
     });
     setSaveState('Saving…');
-    if (noteSaveTimer.current) window.clearTimeout(noteSaveTimer.current);
-    noteSaveTimer.current = window.setTimeout(() => persist({ action: 'save-note', boardId: activeBoardId, noteDate: selectedNoteDate, body }), 500);
+    window.clearTimeout(noteSaveTimers.current.get(key));
+    noteSaveTimers.current.set(key, window.setTimeout(async () => {
+      noteSaveTimers.current.delete(key);
+      try {
+        const target = existingBoard ? boardId : (await ensureMonthlyBoard(month)).id;
+        if (latestNoteWrites.current.get(key) !== write) return;
+        if (target !== boardId) setNotes(current => current.map(note =>
+          note.boardId === boardId && note.noteDate === noteDate ? { ...note, boardId: target } : note));
+        await persist({ action: 'save-note', boardId: target, noteDate, body });
+      } catch { setSaveState('Not saved — check connection'); }
+      finally {
+        if (latestNoteWrites.current.get(key) === write) latestNoteWrites.current.delete(key);
+      }
+    }, 500));
   };
 
   const deleteNote = (boardId: string, noteDate: string) => {
-    if (boardId === activeBoardId && noteDate === selectedNoteDate && noteSaveTimer.current) window.clearTimeout(noteSaveTimer.current);
+    const key = boardId + ':' + noteDate;
+    window.clearTimeout(noteSaveTimers.current.get(key));
+    noteSaveTimers.current.delete(key);
+    latestNoteWrites.current.delete(key);
     setNotes((current) => current.filter((note) => !(note.boardId === boardId && note.noteDate === noteDate)));
-    persist({ action: 'delete-note', boardId, noteDate });
+    if (boards.some(board => board.id === boardId)) void persist({ action: 'delete-note', boardId, noteDate });
   };
 
   const setCaptionPoolForBoard = (boardId: string, next: (pool: CaptionPool) => CaptionPool) => {
@@ -1799,9 +1858,15 @@ export default function YsabelWorkspace() {
   };
 
   const openSavedNote = (note: CalendarNote) => {
-    if (note.boardId !== activeBoardId) { pendingNoteDate.current = note.noteDate; setActiveBoardId(note.boardId); }
-    else setSelectedNoteDate(note.noteDate);
+    const board = getBoardCalendar(boards.find(item => item.id === note.boardId)?.name, today);
+    const month = note.noteDate === 'month' ? `${board.year}-${String(board.month + 1).padStart(2, '0')}` : note.noteDate.slice(0, 7);
+    setNoteSelection({ month, date: note.noteDate, boardId: note.boardId });
     setSection('notes');
+  };
+
+  const browseNotesMonth = (month: string) => {
+    if (!validMonth(month)) return;
+    setNoteSelection(month === today.slice(0, 7) ? null : { month, date: month + '-01' });
   };
 
   const commitFeed = (next: (string | null)[]) => {
@@ -2208,15 +2273,8 @@ export default function YsabelWorkspace() {
     if (existing) { switchBoard(existing.id); return; }
     setMonthBusy(true);
     try {
-      const response = await authFetch('/contentpreview/api/workspace', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'ensure-month', year: monthYear, month }) });
-      if (!response.ok) throw await mediaRequestError(response, 'Open month');
-      const data = await response.json() as { board: Board; publication: Publication; positions: WorkspaceData['positions'] };
-      const nextPositions = readStoredFeedRows(data.positions);
-      setBoards(current => [data.board, ...current.filter(board => board.id !== data.board.id)]);
-      setFeeds(current => ({ ...current, [data.board.id]: nextPositions }));
-      setPublications(current => [data.publication, ...current.filter(item => item.boardId !== data.board.id)]);
-      setCaptionStore(current => ({ ...current, [data.board.id]: current[data.board.id] || { available: Object.keys(captionCatalog), used: [] } }));
-      switchBoard(data.board.id);
+      const board = await ensureMonthlyBoard(`${monthYear}-${String(month + 1).padStart(2, '0')}`);
+      switchBoard(board.id);
     } catch (error) { setMonthMessage(error instanceof Error ? error.message : 'Unable to open this month. Please retry.'); }
     finally { setMonthBusy(false); }
   };
@@ -2453,12 +2511,13 @@ export default function YsabelWorkspace() {
         }
         if (value === 'ereza') setErezaOpened(true);
         if (value === 'review') setReviewOpened(true);
+        if (value === 'notes') setNoteSelection(null);
         setSection(value);
       }} />
 
       <section className="workspace">
         <header className="topbar">
-          {section === "stories" ? <div className="board-title stories-topbar-title"><span className="board-eyebrow">Story direction</span><span className="board-name">Weekly planning</span></div> : <DropdownMenu>
+          {section === "stories" || section === 'notes' || section === 'ereza' ? <div className="board-title stories-topbar-title"><span className="board-eyebrow">{section === 'stories' ? 'Story direction' : 'Content planning'}</span><span className="board-name">{section === 'stories' ? 'Weekly planning' : section === 'notes' ? 'Notes' : 'Calendar Plan'}</span></div> : <DropdownMenu>
             <DropdownMenuTrigger className="board-title"><span className="board-eyebrow">Content direction</span><span className="board-name">{activeBoard?.name}<ChevronDown /></span></DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="board-menu">
               <DropdownMenuGroup>
@@ -2742,28 +2801,37 @@ export default function YsabelWorkspace() {
         </section>}
 
         {canEdit && section === 'occasions' && <SectionLoader><OccasionsCalendar /></SectionLoader>}
-        {(canEdit || userRole === 'ereza') && (erezaOpened || section === 'ereza') && <div style={{ display: section === 'ereza' ? 'grid' : 'none', minHeight: 0 }}><SectionLoader><ErezaPlanning token={authToken} isAdmin={canEdit} initialMonth={`${calendar.year}-${String(calendar.month + 1).padStart(2, '0')}`} /></SectionLoader></div>}
+        {(canEdit || userRole === 'ereza') && (erezaOpened || section === 'ereza') && <div style={{ display: section === 'ereza' ? 'grid' : 'none', minHeight: 0 }}><SectionLoader><ErezaPlanning token={authToken} isAdmin={canEdit} today={today} active={section === 'ereza'} /></SectionLoader></div>}
         {userRole && (reviewOpened || section === 'review') && <div style={{ display: section === 'review' ? 'grid' : 'none', minHeight: 0 }}><SectionLoader><ErezaReview token={authToken} canUpload={userRole === 'ereza'} active={section === 'review'} prepareVideo={prepareReviewVideo} /></SectionLoader></div>}
 
         {canEdit && section === 'notes' && <section className="notes-page">
-          <header><span className="page-kicker">Monthly creative record</span><h1>{calendar.label} Notes</h1><p>Notes are private, attached to this feed direction and saved automatically.</p></header>
+          <header><span className="page-kicker">Monthly creative record</span><h1>{notesMonthLabel} Notes</h1><p>Daily notes and monthly overviews are saved automatically.</p></header>
           <div className="notes-layout">
             <aside className="notes-calendar">
-              <button className={'notes-month-link ' + (selectedNoteDate === 'month' ? 'selected' : '')} onClick={() => setSelectedNoteDate('month')}><NotebookPen /><span><strong>Month overview</strong><small>{activeNotes.find((note) => note.noteDate === 'month')?.body.trim() ? 'Notes saved' : 'Add overall direction'}</small></span></button>
+              <div className="notes-month-control">
+                <Button variant="ghost" size="icon" aria-label="Previous notes month" disabled={notesMonth <= '1900-01'} onClick={() => browseNotesMonth(shiftMonth(notesMonth, -1))}><ChevronLeft /></Button>
+                <Input aria-label="Notes month" type="month" min="1900-01" max="2200-12" value={notesMonth} onChange={event => browseNotesMonth(event.target.value)} />
+                <Button variant="ghost" size="icon" aria-label="Next notes month" disabled={notesMonth >= '2200-12'} onClick={() => browseNotesMonth(shiftMonth(notesMonth, 1))}><ChevronRight /></Button>
+                <Button variant="outline" onClick={() => setNoteSelection(null)}>Today</Button>
+              </div>
+              <button className={'notes-month-link ' + (selectedNoteDate === 'month' ? 'selected' : '')} onClick={() => setNoteSelection({ month: notesMonth, date: 'month' })}><NotebookPen /><span><strong>Month overview</strong><small>{notes.some(note => note.boardId === monthOverviewBoardId && note.noteDate === 'month' && note.body.trim()) ? 'Notes saved' : 'Add overall direction'}</small></span></button>
               <div className="notes-weekdays">{['M','T','W','T','F','S','S'].map((day, index) => <span key={day + index}>{day}</span>)}</div>
-              <div className="notes-calendar-grid">{Array.from({ length: calendar.cells }, (_, index) => {
-                const day = index - calendar.first + 1;
-                const dateKey = day > 0 && day <= calendar.days ? calendar.dateForDay(day) : '';
-                const hasNote = dateKey ? activeNotes.some((note) => note.noteDate === dateKey && note.body.trim()) : false;
-                const hasMedia = dateKey ? assets.some((asset) => asset.plannedDate === dateKey) : false;
-                return dateKey ? <button key={index} className={(selectedNoteDate === dateKey ? 'selected ' : '') + (hasNote ? 'has-note' : '')} onClick={() => setSelectedNoteDate(dateKey)}><span>{day}</span><i>{hasNote && <b className="note-dot" />}{hasMedia && <b className="media-dot" />}</i></button> : <span className="outside" key={index} />;
+              <div className="notes-calendar-grid">{calendarDays(notesMonth).map((dateKey, index) => {
+                if (!dateKey) return <span className="outside" key={index} />;
+                const hasNote = Boolean(datedNotes.get(dateKey)?.body.trim());
+                const hasMedia = assets.some(asset => asset.plannedDate === dateKey);
+                return <button key={dateKey} aria-current={dateKey === today ? 'date' : undefined} aria-pressed={selectedNoteDate === dateKey}
+                  aria-label={noteDateLabel(dateKey, { weekday: 'long', month: 'long', day: 'numeric' }) + (hasNote ? ', note saved' : '')}
+                  className={(selectedNoteDate === dateKey ? 'selected ' : '') + (hasNote ? 'has-note' : '')}
+                  onClick={() => setNoteSelection(dateKey === today ? null : { month: notesMonth, date: dateKey })}>
+                  <span>{Number(dateKey.slice(-2))}</span><i>{hasNote && <b className="note-dot" />}{hasMedia && <b className="media-dot" />}</i>
+                </button>;
               })}</div>
               <footer><span><i className="note-dot" />Note</span><span><i className="media-dot" />Planned post</span></footer>
             </aside>
             <div className="notes-editor">
-              <header><div><span>{selectedNoteDate === 'month' ? 'Direction notes' : 'Daily notes'}</span><h2>{selectedNoteDate === 'month' ? `${calendar.label} overview` : new Date(selectedNoteDate + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</h2></div><small>{saveState === 'Saving…' ? 'Saving…' : 'Saved automatically'}</small></header>
-              <Textarea value={noteBody} onChange={(event) => updateNote(event.target.value)} placeholder={selectedNoteDate === 'month' ? 'Write the visual direction, priorities, review feedback or reminders for this month…' : 'Write ideas, production details, caption thoughts or reminders for this day…'} />
-              <footer>{selectedNoteDate === 'month' ? 'This overview stays with the active monthly feed.' : 'Choose another date from the calendar to write a separate note.'}</footer>
+              <header><div><span>{selectedNoteDate === 'month' ? 'Direction notes' : selectedNoteDate === today ? 'Today' : 'Daily notes'}</span><h2>{selectedNoteDate === 'month' ? `${notesMonthLabel} overview` : noteDateLabel(selectedNoteDate, { weekday: 'long', month: 'long', day: 'numeric' })}</h2></div><small>{saveState === 'Saved' ? 'Saved automatically' : saveState}</small></header>
+              <Textarea aria-label={selectedNoteDate === 'month' ? 'Month overview' : 'Daily note'} value={noteBody} onChange={(event) => updateNote(event.target.value)} placeholder={selectedNoteDate === 'month' ? 'Write the visual direction, priorities, review feedback or reminders for this month…' : 'Write ideas, production details, caption thoughts or reminders for this day…'} />
             </div>
           </div>
           <section className="notes-history">

@@ -6,7 +6,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { calendarDays, CHANNELS, colorInk, FORMATS, localDate, shiftMonth, STATUSES, validatePlan, validMonth, VENUES, VENUE_COLORS, type Plan, type Venue } from '@/lib/ereza-planning';
+import { calendarDays, CHANNELS, colorInk, FORMATS, shiftMonth, STATUSES, validatePlan, validMonth, VENUES, VENUE_COLORS, type Plan, type Venue } from '@/lib/ereza-planning';
 import './ereza-planning.css';
 
 const dateLabel = (date: string, options: Intl.DateTimeFormatOptions) => new Date(date + 'T12:00:00Z').toLocaleDateString('en-GB', { ...options, timeZone: 'UTC' });
@@ -15,9 +15,11 @@ function Choice({ label, value, values, onChange }: { label: string; value: stri
   return <div className="ereza-field"><span>{label}</span><Select value={value} onValueChange={value => value && onChange(value)}><SelectTrigger aria-label={label}><SelectValue /></SelectTrigger><SelectContent>{values.map(item => <SelectItem key={item} value={item}>{item}</SelectItem>)}</SelectContent></Select></div>;
 }
 
-export default function ErezaPlanning({ token, initialMonth, isAdmin }: { token: string; initialMonth: string; isAdmin: boolean }) {
-  const today = localDate();
-  const [month, setMonth] = useState(validMonth(initialMonth) ? initialMonth : today.slice(0, 7));
+export default function ErezaPlanning({ token, today, active, isAdmin }: { token: string; today: string; active: boolean; isAdmin: boolean }) {
+  const todayMonth = today.slice(0, 7);
+  const [browsedMonth, setBrowsedMonth] = useState<string | null>(null);
+  const month = browsedMonth ?? todayMonth;
+  const [loadedMonth, setLoadedMonth] = useState('');
   const [plans, setPlans] = useState<Plan[]>([]);
   const [colors, setColors] = useState<Record<Venue, string>>({ ...VENUE_COLORS });
   const [venue, setVenue] = useState<Venue | 'All venues'>('All venues');
@@ -48,20 +50,23 @@ export default function ErezaPlanning({ token, initialMonth, isAdmin }: { token:
   }, [token]);
 
   useEffect(() => {
+    if (!active) { setBrowsedMonth(null); return; }
     const controller = new AbortController();
     setLoading(true); setLoadError(''); setPlans([]);
     request('?month=' + month, { signal: controller.signal }).then(data => {
       if (controller.signal.aborted) return;
-      setPlans(order(data.plans)); setColors(data.colors); setLoading(false);
+      setPlans(order(data.plans)); setColors(data.colors); setLoadedMonth(month); setLoading(false);
     }).catch(error => { if (!controller.signal.aborted) { setLoadError(error.message); setLoading(false); } });
     return () => controller.abort();
-  }, [month, reload, request]);
+  }, [active, month, reload, request]);
 
   const filtered = useMemo(() => plans.filter(plan => venue === 'All venues' || plan.venue === venue), [plans, venue]);
+  const todayPlans = filtered.filter(plan => plan.date === today);
+  const waitingForMonth = loading || (loadedMonth !== month && !loadError);
   const days = useMemo(() => calendarDays(month), [month]);
   const planColor = (plan: Plan) => plan.color || colors[plan.venue];
   const style = (plan: Plan): CSSProperties => ({ background: planColor(plan), color: colorInk(planColor(plan)) });
-  const changeMonth = (next: string) => { if (validMonth(next)) { setMonth(next); setMessage(''); } };
+  const changeMonth = (next: string) => { if (validMonth(next)) { setBrowsedMonth(next === todayMonth ? null : next); setMessage(''); } };
   const add = (date = month === today.slice(0, 7) ? today : month + '-01', selectedVenue = venue === 'All venues' ? VENUES[0] : venue) => {
     const plan: Plan = { id: crypto.randomUUID(), date, time: '', venue: selectedVenue, title: '', format: 'Story', channels: ['Instagram'], status: 'Planned', notes: '', referenceUrl: '', color: null, revision: 0 };
     setDraft(plan); setOriginal(JSON.stringify(plan)); setFormError(''); setEditorOpen(true);
@@ -108,10 +113,14 @@ export default function ErezaPlanning({ token, initialMonth, isAdmin }: { token:
   return <section className="ereza-page" aria-labelledby="ereza-title">
     <header className="ereza-heading"><div><span className="ereza-kicker"><CalendarDays size={16} />THE MONTH, TOGETHER</span><h1 id="ereza-title">Calendar <span>Plan</span></h1><p>Plan the story. Choose the venue. Set the moment.</p></div><Button disabled={loading || Boolean(loadError)} onClick={() => add()}><Plus />New content</Button></header>
     <div className="ereza-venue-bar" aria-label="Venue filters and colors"><button className="ereza-all" aria-pressed={venue === 'All venues'} onClick={() => setVenue('All venues')}>All venues</button>{VENUES.map(item => <div key={item} className="ereza-venue-chip" style={{ background: colors[item], color: colorInk(colors[item]) }}><button aria-pressed={venue === item} onClick={() => setVenue(item)}>{item}<span>{plans.filter(plan => plan.venue === item).length}</span></button>{isAdmin && <button disabled={loading || Boolean(loadError)} aria-label={'Choose color for ' + item} title={'Change ' + item + ' color'} onClick={() => { setColorVenue(item); setNewColor(colors[item]); setColorError(''); }}><Palette size={16} /></button>}</div>)}</div>
-    <div className="ereza-toolbar"><div className="ereza-month-control"><Button variant="ghost" size="icon" aria-label="Previous planning month" disabled={month <= '1900-01'} onClick={() => changeMonth(shiftMonth(month, -1))}><ChevronLeft /></Button><label><span className="sr-only">Planning month</span><input type="month" min="1900-01" max="2200-12" value={month} onChange={event => changeMonth(event.target.value)} /></label><Button variant="ghost" size="icon" aria-label="Next planning month" disabled={month >= '2200-12'} onClick={() => changeMonth(shiftMonth(month, 1))}><ChevronRight /></Button><Button variant="ghost" onClick={() => changeMonth(today.slice(0, 7))}>This month</Button></div><div className="ereza-views" role="group" aria-label="Planning view"><button aria-pressed={view === 'calendar'} onClick={() => setView('calendar')}><CalendarDays size={16} />Calendar</button><button aria-pressed={view === 'venues'} onClick={() => setView('venues')}><List size={16} />By venue</button></div></div>
-    <div className="ereza-status" role="status">{loading ? 'Loading your plans…' : loadError ? '' : message || `${filtered.length} planned · ${filtered.filter(plan => plan.status === 'Posted').length} posted · Times in Prishtina`}</div>
+    <div className="ereza-toolbar"><div className="ereza-month-control"><Button variant="ghost" size="icon" aria-label="Previous planning month" disabled={month <= '1900-01'} onClick={() => changeMonth(shiftMonth(month, -1))}><ChevronLeft /></Button><label><span className="sr-only">Planning month</span><input type="month" min="1900-01" max="2200-12" value={month} onChange={event => changeMonth(event.target.value)} /></label><Button variant="ghost" size="icon" aria-label="Next planning month" disabled={month >= '2200-12'} onClick={() => changeMonth(shiftMonth(month, 1))}><ChevronRight /></Button><Button variant="outline" onClick={() => changeMonth(todayMonth)}>Today</Button></div><div className="ereza-views" role="group" aria-label="Planning view"><button aria-pressed={view === 'calendar'} onClick={() => setView('calendar')}><CalendarDays size={16} />Calendar</button><button aria-pressed={view === 'venues'} onClick={() => setView('venues')}><List size={16} />By venue</button></div></div>
+    <div className="ereza-status" role="status">{waitingForMonth ? 'Loading your plans…' : loadError ? '' : message || `${filtered.length} planned · ${filtered.filter(plan => plan.status === 'Posted').length} posted · Times in Prishtina`}</div>
     {loadError && <div className="ereza-error" role="alert">{loadError}<Button variant="outline" onClick={() => setReload(value => value + 1)}>Retry</Button></div>}
-    {!loading && !loadError && <>
+    {!waitingForMonth && !loadError && <>
+      {month === todayMonth && <section className="ereza-today" aria-labelledby="ereza-today-title">
+        <header><div><span>Today</span><h2 id="ereza-today-title"><time dateTime={today}>{dateLabel(today, { weekday: 'long', day: 'numeric', month: 'long' })}</time></h2></div><Button variant="outline" onClick={() => add(today)}><Plus />Add for today</Button></header>
+        {todayPlans.length ? <div className="ereza-today-plans">{todayPlans.map(entry)}</div> : <p>{venue === 'All venues' ? 'Nothing planned for today.' : `Nothing planned for ${venue} today.`}</p>}
+      </section>}
       {!filtered.length && <p className="ereza-empty">No content planned for {dateLabel(month + '-01', { month: 'long', year: 'numeric' })}{venue !== 'All venues' ? ` · ${venue}` : ''}. Choose a day or add your first plan.</p>}
       {view === 'calendar' ? <div className="ereza-calendar-scroll"><div className="ereza-calendar"><div className="ereza-weekdays">{['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map(day => <span key={day}>{day}</span>)}</div><div className="ereza-days">{days.map((day, index) => day ? <article key={day} className={'ereza-day ' + (day === today ? 'ereza-day--today' : '')}><header><time dateTime={day} aria-label={dateLabel(day, { weekday: 'long', day: 'numeric', month: 'long' })}>{Number(day.slice(-2))}</time><button aria-label={'Add content on ' + day} onClick={() => add(day)}><Plus size={16} /></button></header>{filtered.filter(plan => plan.date === day).map(entry)}</article> : <div key={'blank-' + index} className="ereza-day ereza-day--blank" />)}</div></div></div> : <div className="ereza-venue-columns">{VENUES.filter(item => venue === 'All venues' || item === venue).map(item => <section key={item}><header style={{ borderColor: colors[item] }}><h2>{item}</h2><button aria-label={'Add content for ' + item} onClick={() => add(undefined, item)}><Plus size={18} /></button></header>{filtered.filter(plan => plan.venue === item).map(plan => <div className="ereza-agenda-item" key={plan.id}><time dateTime={plan.date}>{dateLabel(plan.date, { weekday: 'short', day: 'numeric', month: 'short' })}</time>{entry(plan)}</div>)}{!filtered.some(plan => plan.venue === item) && <p className="ereza-venue-empty">Nothing planned yet.</p>}</section>)}</div>}
     </>}

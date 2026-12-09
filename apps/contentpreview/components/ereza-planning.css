@@ -19,6 +19,12 @@
 .ereza-views button { display: flex; align-items: center; gap: 7px; padding: 7px 13px; font-size: 14px; border-radius: 3px; }
 .ereza-views button[aria-pressed="true"] { background: #fff; }
 .ereza-status { min-height: 38px; padding: 10px 0; font-size: 13px; color: #62715a; }
+.ereza-today { margin-bottom: 20px; padding: 14px clamp(12px, 2vw, 20px); background: #ebefe4; border: 1px solid #cdd8c7; border-left: 3px solid #617957; border-radius: 5px; }
+.ereza-today header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+.ereza-today header span { font-size: 11px; font-weight: 650; color: #456042; text-transform: uppercase; letter-spacing: .12em; }
+.ereza-today h2 { font: 500 24px/1.2 var(--font-editorial), Georgia, serif; }
+.ereza-today p { margin-top: 8px; font-size: 14px; color: #566252; }
+.ereza-today-plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr)); gap: 0 10px; }
 .ereza-empty { padding: 14px 18px; margin-bottom: 16px; border: 1px solid #d9ddd2; font-size: 15px; color: #606c5a; }
 .ereza-calendar-scroll { overflow-x: auto; border: 1px solid #d7dbcf; border-radius: 6px; }
 .ereza-calendar { min-width: 980px; }

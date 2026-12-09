@@ -660,6 +660,9 @@ article.selected .library-selection-mark { border-color: #1d3428; background: #1
 .notes-month-link small { color: #888b86; font-size: 9px; }
 .notes-month-link.selected { color: #1d3428; }
 .notes-month-link.selected > svg { color: #1d3428; }
+.notes-month-control { display: flex; align-items: center; gap: 5px; }
+.notes-month-control input { min-width: 0; flex: 1; font-size: 14px; }
+.notes-month-control button { flex-shrink: 0; }
 .notes-weekdays, .notes-calendar-grid { display: grid; grid-template-columns: repeat(7,1fr); }
 .notes-weekdays { padding: 15px 0 7px; }
 .notes-weekdays span { color: #92948f; text-align: center; font-size: 8px; }
@@ -669,6 +672,7 @@ article.selected .library-selection-mark { border-color: #1d3428; background: #1
 .notes-calendar-grid > button:hover { background: #e5e3dd; }
 .notes-calendar-grid > button.has-note { background: #e9e1d6; color: #6b4a31; font-weight: 700; }
 .notes-calendar-grid > button.selected { background: #1d3428; color: #f4f2eb; }
+.notes-calendar-grid > button[aria-current="date"]:not(.selected) { outline: 1px solid #557257; outline-offset: -2px; font-weight: 700; }
 .notes-calendar-grid > button > i { display: flex; gap: 2px; height: 4px; }
 .note-dot, .media-dot { display: inline-block; width: 4px; height: 4px; border-radius: 50%; background: #9b6d44; }
 .media-dot { background: #718174; }
@@ -937,6 +941,8 @@ article.selected .library-selection-mark { border-color: #1d3428; background: #1
 .rail-more-menu .rail-more-check { margin-left: auto; color: #566c48; }
 @media (max-width: 650px) {
   .library-page, .calendar-page, .notes-page, .versions-page, .archive-page, .settings-page, .captions-page { padding: 28px 17px 50px; }
+  .notes-editor { grid-row: 1; }
+  .notes-month-control input { font-size: 16px; }
   .library-page > header { align-items: flex-start; flex-direction: column; gap: 18px; }
   .library-page-actions { width: 100%; justify-content: flex-start; }
   .captions-columns { grid-template-columns: 1fr; }

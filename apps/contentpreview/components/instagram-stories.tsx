@@ -160,7 +160,7 @@ export default function InstagramStories({ assets, token, canEdit, mobile, onUpl
   const [error, setError] = useState(''), [saveState, setSaveState] = useState('Saved'), [selected, setSelected] = useState<string | null>(null);
   const [picker, setPicker] = useState(false), [choices, setChoices] = useState<string[]>([]), [query, setQuery] = useState(''), [page, setPage] = useState(0);
   const [preview, setPreview] = useState<string | null>(null), [day, setDay] = useState<number | null>(null);
-  const [viewerView, setViewerView] = useState<'schedule' | 'gallery'>('schedule');
+  const [viewerView, setViewerView] = useState<'schedule' | 'gallery'>('gallery');
   const showSchedule = !canEdit && viewerView === 'schedule';
   const latest = useRef(week); latest.current = week;
   const timer = useRef<number | undefined>(undefined), queue = useRef<Promise<unknown>>(Promise.resolve()), dirty = useRef(false), loadingId = useRef(0), revision = useRef(0);
@@ -341,8 +341,8 @@ export default function InstagramStories({ assets, token, canEdit, mobile, onUpl
     </nav>
     {error && <div className="stories-error" role="alert"><span>{error}</span><Button variant="outline" onClick={() => { if (dirty.current) void save().catch(() => undefined); else void loadWeek(week.weekStart); }}>Retry</Button></div>}
     {!canEdit && <div className="story-view-toggle sequence-view-toggle" role="group" aria-label="Stories view">
-      <button type="button" aria-pressed={showSchedule} onClick={() => setViewerView('schedule')}>Schedule</button>
       <button type="button" aria-pressed={!showSchedule} onClick={() => setViewerView('gallery')}>Story previews</button>
+      <button type="button" aria-pressed={showSchedule} onClick={() => setViewerView('schedule')}>Schedule</button>
     </div>}
     {editing && canEdit && <div className="stories-edit-toolbar">
       {!mobile && <span>Drag to reorder · Select a story to set its day and time</span>}

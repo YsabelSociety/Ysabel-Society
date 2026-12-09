@@ -682,6 +682,7 @@ article.selected .library-selection-mark { border-color: #1d3428; background: #1
 .notes-calendar > footer i { flex: 0 0 auto; }
 
 .captions-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 16px; }
+.captions-page--limited .caption-item { grid-template-columns: minmax(0, 1fr) auto; }
 .captions-status { min-height: 24px; color: #757772; font-size: 14px; }
 .captions-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .captions-import { margin: 12px 0 18px; border: 1px solid #dedad3; border-radius: 8px; padding: 12px 14px; background: #f8f6f1; }

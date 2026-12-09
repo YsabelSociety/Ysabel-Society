@@ -76,8 +76,9 @@ const preloadSection = (section: string) => {
 
 type ViewMode = 'mobile' | 'desktop' | 'grid';
 type Section = 'feed' | 'stories' | 'media' | 'occasions' | 'notes' | 'captions' | 'ereza' | 'review' | 'chat' | 'archive' | 'settings';
-type UserRole = 'admin' | 'viewer' | 'ereza';
+type UserRole = 'admin' | 'viewer' | 'ereza' | 'captions';
 function canOpenSection(role: UserRole, section: Section) {
+  if (role === 'captions') return section === 'captions';
   return role === 'admin' || section === 'feed' || section === 'review' || section === 'chat' || (role === 'ereza' ? section === 'ereza' : section === 'stories');
 }
 type RearrangeMode = 'swap' | 'insert';
@@ -99,6 +100,7 @@ type CommunityCaption = { id: string; text: string };
 type CaptionPool = { available: string[]; used: string[] };
 type CaptionCatalog = Record<string, string>;
 type CommunityCaptionStore = Record<string, CaptionPool>;
+type CaptionLibrary = { captions: CaptionCatalog; pools: CommunityCaptionStore };
 type WorkspaceData = {
   role?: UserRole; username?: string;
   defaultBoardId?: string | null;
@@ -112,6 +114,8 @@ type WorkspaceData = {
 
 const PREVIEW_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const COMMUNITY_CAPTION_STORAGE_KEY = 'ysabel_community_captions_v1';
+const CAPTIONS_ENDPOINT = '/contentpreview/api/captions';
+const CAPTION_VIEW_ID = 'shared-captions';
 const SESSION_TOKEN_KEY = 'ysabel_session_token';
 const SESSION_TOKEN_PERSISTENT_KEY = 'ysabel_session_token_persistent';
 const COMMUNITY_CAPTIONS_TEXTS = [
@@ -294,6 +298,27 @@ function mergeCaptionStore(raw: unknown, boardIds: string[], catalog: CaptionCat
 
 function cloneCaptionPool(pool: CaptionPool): CaptionPool {
   return { available: [...pool.available], used: [...pool.used] };
+}
+
+function reconcileCaptionChanges(base: CaptionLibrary, local: CaptionLibrary, remote: CaptionLibrary): CaptionLibrary {
+  const captions = { ...remote.captions };
+  for (const [id, text] of Object.entries(local.captions)) if (base.captions[id] !== text) captions[id] = text;
+  const pools = { ...remote.pools };
+  for (const [boardId, localPool] of Object.entries(local.pools)) {
+    const original = base.pools[boardId] || DEFAULT_CAPTION_POOL;
+    if (JSON.stringify(original) === JSON.stringify(localPool)) continue;
+    const statuses = ({ available, used }: CaptionPool) => new Map([
+      ...available.map(id => [id, 'available'] as const), ...used.map(id => [id, 'used'] as const),
+    ]);
+    const before = statuses(original), after = statuses(localPool);
+    const changed = new Set([...before.keys(), ...after.keys()].filter(id => before.get(id) !== after.get(id)));
+    const shared = remote.pools[boardId] || DEFAULT_CAPTION_POOL;
+    pools[boardId] = {
+      available: [...shared.available.filter(id => !changed.has(id)), ...localPool.available.filter(id => changed.has(id))],
+      used: [...shared.used.filter(id => !changed.has(id)), ...localPool.used.filter(id => changed.has(id))],
+    };
+  }
+  return { pools, captions };
 }
 
 function readSessionToken() {
@@ -1283,7 +1308,7 @@ export default function YsabelWorkspace() {
   const [postStart, setPostStart] = useState<ChatAnchor>();
   const postMedia = useRef<HTMLDivElement>(null);
   const [chatTarget, setChatTarget] = useState<ContentRef | null>(null);
-  const chatAlerts = useChatAlerts(authToken, userRole, section === 'chat' ? chatPeer : null);
+  const chatAlerts = useChatAlerts(authToken, userRole === 'captions' ? null : userRole, section === 'chat' ? chatPeer : null);
   const unreadChat = Object.values(chatAlerts.unread).reduce((sum, count) => sum + count, 0);
   const [chatOpenError, setChatOpenError] = useState('');
   const clearChatTarget = useCallback(() => setChatTarget(null), []);
@@ -1314,6 +1339,11 @@ export default function YsabelWorkspace() {
   const [publications, setPublications] = useState<Publication[]>([]);
   const [captionStore, setCaptionStore] = useState<CommunityCaptionStore>({});
   const [captionCatalog, setCaptionCatalog] = useState<CaptionCatalog>({ ...DEFAULT_CAPTION_CATALOG });
+  const [captionRevision, setCaptionRevision] = useState<number | null>(null);
+  const [captionSyncError, setCaptionSyncError] = useState('');
+  const [captionUpdating, setCaptionUpdating] = useState(false);
+  const savedCaptionSnapshot = useRef('');
+  const captionSaveBusy = useRef(false);
   const [captionActionMessage, setCaptionActionMessage] = useState('');
   const [selectedCaptionIds, setSelectedCaptionIds] = useState<string[]>([]);
   const [captionBulkText, setCaptionBulkText] = useState('');
@@ -1442,11 +1472,27 @@ export default function YsabelWorkspace() {
     let cancelled = false;
     setConnectionError('');
     setWorkspaceReady(false);
-    workspaceLoader.load(authToken).then((data) => {
+    workspaceLoader.load(authToken).then(async (data) => {
       if (cancelled) return;
+      setCaptionRevision(null);
+      setCaptionSyncError('');
+      savedCaptionSnapshot.current = '';
       const nextBoards = Array.isArray(data.boards) ? data.boards : [];
-      setUserRole(data.role === 'admin' || data.role === 'ereza' ? data.role : 'viewer');
-      setEdit(false); setSelectedId(null); setSection('feed');
+      setUserRole(data.role === 'admin' || data.role === 'ereza' || data.role === 'captions' ? data.role : 'viewer');
+      setEdit(false); setSelectedId(null); setSection(data.role === 'captions' ? 'captions' : 'feed');
+      if (data.role === 'captions') {
+        setBoards([]); setAssets([]); setFeeds({}); setNotes([]); setPublications([]);
+        setActiveBoardId(CAPTION_VIEW_ID); setDefaultBoardId(null);
+        const response = await authFetch(CAPTIONS_ENDPOINT, { cache: 'no-store' });
+        if (!response.ok) throw new Error('Caption library unavailable');
+        const { pool, captions } = await response.json();
+        if (cancelled) return;
+        const catalog = normalizeCaptionCatalog(captions);
+        setCaptionCatalog(catalog);
+        setCaptionStore({ [CAPTION_VIEW_ID]: normalizeCaptionPool(pool, catalog) });
+        setWorkspaceReady(true);
+        return;
+      }
       const nextAssets = Array.isArray(data.media) ? data.media.map((asset) => ({ ...asset, slides: Array.isArray(asset.slides) ? asset.slides : [], url: mediaUrl(asset) })) : [];
       setBoards(nextBoards);
       setAssets(nextAssets);
@@ -1466,18 +1512,37 @@ export default function YsabelWorkspace() {
       setNotes(Array.isArray(data.notes) ? data.notes : []);
       setPublications(Array.isArray(data.publications) ? data.publications : []);
       if (data.role !== 'admin') { setWorkspaceReady(true); return; }
+      const nextBoardIds = nextBoards.map(board => board.id);
+      let local: CaptionLibrary = { pools: {}, captions: DEFAULT_CAPTION_CATALOG };
+      let baseline: CaptionLibrary = { pools: {}, captions: DEFAULT_CAPTION_CATALOG };
       try {
-        const raw = JSON.parse(window.localStorage.getItem(COMMUNITY_CAPTION_STORAGE_KEY) || '{}') as unknown;
-        const nextBoardIds = nextBoards.map((board) => board.id);
-        const isEnvelope = typeof raw === 'object' && raw !== null && ('pools' in raw || 'captions' in raw || 'captionStore' in raw);
-        const catalogRaw = isEnvelope ? (raw as { captions?: unknown; catalog?: unknown })?.captions || (raw as { catalog?: unknown }).catalog : raw;
-        const poolRaw = isEnvelope ? (raw as { pools?: unknown }).pools || (raw as { captionStore?: unknown }).captionStore : raw;
-        const parsedCatalog = normalizeCaptionCatalog(catalogRaw);
-        setCaptionCatalog(parsedCatalog);
-        setCaptionStore(mergeCaptionStore(poolRaw, nextBoardIds, parsedCatalog));
-      } catch {
-        setCaptionCatalog({ ...DEFAULT_CAPTION_CATALOG });
-        setCaptionStore(mergeCaptionStore({}, nextBoards.map((board) => board.id), DEFAULT_CAPTION_CATALOG));
+        const raw = JSON.parse(window.localStorage.getItem(COMMUNITY_CAPTION_STORAGE_KEY) || '{}') as Record<string, unknown>;
+        const envelope = raw && ('pools' in raw || 'captions' in raw || 'captionStore' in raw);
+        const catalog = normalizeCaptionCatalog(envelope ? raw.captions || raw.catalog : raw);
+        local = { captions: catalog, pools: mergeCaptionStore(envelope ? raw.pools || raw.captionStore : raw, nextBoardIds, catalog) };
+        if (typeof raw.sharedBaseline === 'string' && raw.sharedBaseline) baseline = JSON.parse(raw.sharedBaseline) as CaptionLibrary;
+      } catch { /* A fresh browser can start from the default library. */ }
+      let shared = false;
+      try {
+        const response = await authFetch(CAPTIONS_ENDPOINT, { cache: 'no-store' });
+        if (!response.ok) throw new Error('Caption library unavailable');
+        const { library, revision } = await response.json() as { library: CaptionLibrary; revision: number };
+        if (cancelled) return;
+        if (revision > 0) {
+          const remote = { pools: library.pools, captions: normalizeCaptionCatalog(library.captions) };
+          const merged = reconcileCaptionChanges(baseline, local, remote);
+          savedCaptionSnapshot.current = JSON.stringify(remote);
+          setCaptionCatalog(merged.captions);
+          setCaptionStore(merged.pools);
+          shared = true;
+        }
+        if (!shared) savedCaptionSnapshot.current = JSON.stringify({ pools: {}, captions: DEFAULT_CAPTION_CATALOG });
+        setCaptionRevision(revision);
+      } catch { if (!cancelled) setCaptionSyncError('Shared captions are unavailable. Local changes are kept in this browser.'); }
+      if (cancelled) return;
+      if (!shared) {
+        setCaptionCatalog(local.captions);
+        setCaptionStore(local.pools);
       }
     setWorkspaceReady(true);
     }).catch(() => {
@@ -1492,9 +1557,58 @@ export default function YsabelWorkspace() {
 
   useEffect(() => {
     if (!workspaceReady || !canEdit) return;
-    const payload = { pools: captionStore, captions: captionCatalog };
+    const payload = { pools: captionStore, captions: captionCatalog, sharedBaseline: savedCaptionSnapshot.current };
     try { window.localStorage.setItem(COMMUNITY_CAPTION_STORAGE_KEY, JSON.stringify(payload)); } catch { /* localStorage can be restricted in some browser modes. */ }
-  }, [captionStore, captionCatalog, workspaceReady, canEdit]);
+  }, [captionStore, captionCatalog, captionRevision, workspaceReady, canEdit]);
+
+  useEffect(() => {
+    if (!workspaceReady || !canEdit || captionRevision === null || captionSyncError || captionSaveBusy.current) return;
+    const snapshot = JSON.stringify({ pools: captionStore, captions: captionCatalog });
+    if (snapshot === savedCaptionSnapshot.current) return;
+    const timer = window.setTimeout(() => {
+      captionSaveBusy.current = true;
+      void authFetch(CAPTIONS_ENDPOINT, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'save', revision: captionRevision, library: JSON.parse(snapshot) }),
+      }).then(async response => {
+        const data = await response.json();
+        if (response.status === 409) {
+          const latest = await authFetch(CAPTIONS_ENDPOINT, { cache: 'no-store' });
+          if (!latest.ok) throw new Error('Could not reload shared captions.');
+          const { library, revision } = await latest.json() as { library: CaptionLibrary; revision: number };
+          const baseline = JSON.parse(savedCaptionSnapshot.current) as CaptionLibrary;
+          const remote = { pools: library.pools, captions: normalizeCaptionCatalog(library.captions) };
+          savedCaptionSnapshot.current = JSON.stringify(remote);
+          setCaptionStore(current => reconcileCaptionChanges(baseline, { pools: current, captions: {} }, remote).pools);
+          setCaptionCatalog(current => reconcileCaptionChanges(baseline, { pools: {}, captions: current }, remote).captions);
+          setCaptionRevision(revision);
+          return;
+        }
+        if (!response.ok) throw new Error(data.error || 'Could not share captions.');
+        savedCaptionSnapshot.current = snapshot;
+        setCaptionRevision(data.revision);
+      }).catch((error: Error) => setCaptionSyncError(error.message)).finally(() => { captionSaveBusy.current = false; });
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [workspaceReady, canEdit, captionRevision, captionSyncError, captionStore, captionCatalog, authToken]);
+
+  useEffect(() => {
+    if (section !== 'captions' || !workspaceReady || !canEdit || captionRevision === null || captionSyncError || captionSaveBusy.current) return;
+    const current = JSON.stringify({ pools: captionStore, captions: captionCatalog });
+    if (current !== savedCaptionSnapshot.current) return;
+    const controller = new AbortController();
+    void authFetch(CAPTIONS_ENDPOINT, { cache: 'no-store', signal: controller.signal }).then(async response => {
+      if (!response.ok) return;
+      const { library, revision } = await response.json() as { library: CaptionLibrary; revision: number };
+      if (controller.signal.aborted || revision <= captionRevision) return;
+      const snapshot = { pools: library.pools, captions: normalizeCaptionCatalog(library.captions) };
+      savedCaptionSnapshot.current = JSON.stringify(snapshot);
+      setCaptionStore(snapshot.pools);
+      setCaptionCatalog(snapshot.captions);
+      setCaptionRevision(revision);
+    }).catch(() => undefined);
+    return () => controller.abort();
+  }, [section, workspaceReady, canEdit, captionRevision, captionSyncError, captionStore, captionCatalog, authToken]);
 
   useEffect(() => {
     setSelectedCaptionIds([]);
@@ -1729,7 +1843,26 @@ export default function YsabelWorkspace() {
     setSelectedCaptionIds((current) => current.filter((id) => !ids.has(id)));
   };
 
+  const changeSharedCaption = async (id: string, action: 'use' | 'return') => {
+    if (captionUpdating) return;
+    setCaptionUpdating(true);
+    try {
+      const response = await authFetch(CAPTIONS_ENDPOINT, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, id }),
+      });
+      const { pool, captions, error } = await response.json();
+      if (!response.ok) throw new Error(error || 'Could not update caption.');
+      const catalog = normalizeCaptionCatalog(captions);
+      setCaptionCatalog(catalog);
+      setCaptionStore({ [CAPTION_VIEW_ID]: normalizeCaptionPool(pool, catalog) });
+      setCaptionSyncError('');
+      publishCaptionMessage(action === 'use' ? 'Caption moved to used' : 'Caption returned to available');
+    } catch (error) { setCaptionSyncError(error instanceof Error ? error.message : 'Could not update caption.'); }
+    finally { setCaptionUpdating(false); }
+  };
+
   const useCaption = (captionId: string) => {
+    if (userRole === 'captions') { void changeSharedCaption(captionId, 'use'); return; }
     if (!activeBoardId) return;
     setCaptionPoolForBoard(activeBoardId, (pool) => moveCaptionBetweenPools(pool, captionId, 'used'));
     clearCaptionSelection();
@@ -1739,6 +1872,7 @@ export default function YsabelWorkspace() {
   };
 
   const removeUsedCaption = (captionId: string) => {
+    if (userRole === 'captions') { void changeSharedCaption(captionId, 'return'); return; }
     if (!activeBoardId) return;
     setCaptionPoolForBoard(activeBoardId, (pool) => moveCaptionBetweenPools(pool, captionId, 'available'));
     clearCaptionSelection();
@@ -2568,7 +2702,7 @@ export default function YsabelWorkspace() {
 
       <section className="workspace">
         <header className="topbar">
-          {section === 'chat' ? <div className="board-title"><span className="board-eyebrow">Ysabel Society</span><span className="board-name">Team workspace</span></div> : section === "stories" || section === 'notes' || section === 'ereza' ? <div className="board-title stories-topbar-title"><span className="board-eyebrow">{section === 'stories' ? 'Story direction' : 'Content planning'}</span><span className="board-name">{section === 'stories' ? 'Weekly planning' : section === 'notes' ? 'Notes' : 'Calendar Plan'}</span></div> : <DropdownMenu>
+          {userRole === 'captions' ? <div className="board-title stories-topbar-title"><span className="board-eyebrow">Ysabel Society</span><span className="board-name">Community Captions</span></div> : section === 'chat' ? <div className="board-title"><span className="board-eyebrow">Ysabel Society</span><span className="board-name">Team workspace</span></div> : section === "stories" || section === 'notes' || section === 'ereza' ? <div className="board-title stories-topbar-title"><span className="board-eyebrow">{section === 'stories' ? 'Story direction' : 'Content planning'}</span><span className="board-name">{section === 'stories' ? 'Weekly planning' : section === 'notes' ? 'Notes' : 'Calendar Plan'}</span></div> : <DropdownMenu>
             <DropdownMenuTrigger className="board-title"><span className="board-eyebrow">Content direction</span><span className="board-name">{activeBoard?.name}<ChevronDown /></span></DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="board-menu">
               <DropdownMenuGroup>
@@ -2695,7 +2829,7 @@ export default function YsabelWorkspace() {
         )}
 
         {(storiesOpened || section === 'stories') && <div style={{ display: section === 'stories' ? 'block' : 'none', minHeight: 0, flex: 1, overflow: 'auto' }}><SectionLoader><InstagramStories key={authToken} assets={assets} token={authToken} canEdit={canEdit} mobile={mobilePreviewOnly} onUpload={() => fileInput.current?.click()} onFiles={uploadDroppedFiles} chatTarget={chatTarget} onTargetHandled={clearChatTarget} /></SectionLoader></div>}
-        {section === 'chat' && userRole && <SectionLoader><TeamChat key={authToken} token={authToken} role={userRole} today={today}
+        {section === 'chat' && userRole && userRole !== 'captions' && <SectionLoader><TeamChat key={authToken} token={authToken} role={userRole} today={today}
           onOpen={openChatContent} openError={chatOpenError} peer={chatPeer} onPeer={setChatPeer} unread={chatAlerts.unread} markRead={chatAlerts.markRead} /></SectionLoader>}
 
         {canEdit && section === 'media' && (
@@ -2781,9 +2915,9 @@ export default function YsabelWorkspace() {
           </MediaFileDrop>
         )}
 
-        {canEdit && section === 'captions' && <section className="captions-page">
+        {(canEdit || userRole === 'captions') && section === 'captions' && <section className={'captions-page' + (canEdit ? '' : ' captions-page--limited')}>
           <header><span className="page-kicker">Social direction writing</span><h1>Community Captions</h1><p>Keep one list of reusable caption suggestions and track what has already been used.</p></header>
-          <div className="captions-import">
+          {canEdit && <div className="captions-import">
             <div className="captions-import-head">
               <div>
                 <strong>Import captions in bulk</strong>
@@ -2796,14 +2930,14 @@ export default function YsabelWorkspace() {
               <span>{captionBulkCount}/100 rows ready to add</span>
               <Button size="sm" onClick={addCaptionRows} disabled={!captionBulkText.trim()}><Plus />Insert rows</Button>
             </div>
-          </div>
+          </div>}
           <div className="captions-toolbar">
-            <div className="captions-status">{captionActionMessage || 'Select captions from Available to mark them as used for this board.'}</div>
-            <div className="captions-actions">
+            <div className="captions-status" role="status">{captionSyncError || captionActionMessage || 'Choose a caption to mark it as used.'}</div>
+            {canEdit && <div className="captions-actions">
               {usedCaptions.length > 0 && <Button variant="outline" onClick={removeAllUsedCaptions}><Undo2 />Return used</Button>}
               {selectedCaptionIds.length > 0 && <Button variant="destructive" onClick={deleteSelectedCaptions}><Trash2 />Delete selected ({selectedCaptionIds.length})</Button>}
               <Button variant="destructive" onClick={deleteAllCaptions}><Trash2 />Delete all</Button>
-            </div>
+            </div>}
           </div>
           <div className="captions-columns">
             <article className="captions-block">
@@ -2813,7 +2947,7 @@ export default function YsabelWorkspace() {
                   <p>{availableCaptions.length} remaining</p>
                 </div>
                 <div className="captions-block-actions">
-                  {availableCaptions.length > 0 && <Button size="sm" variant="outline" onClick={() => {
+                  {canEdit && availableCaptions.length > 0 && <Button size="sm" variant="outline" onClick={() => {
                     const selected = availableCaptions.filter((caption) => selectedCaptionIds.includes(caption.id)).length;
                     if (selected === availableCaptions.length) deselectCaptionSet(availableCaptions);
                     else selectCaptionSet(availableCaptions);
@@ -2822,9 +2956,9 @@ export default function YsabelWorkspace() {
               </header>
               <div className="caption-list">{availableCaptions.length ? availableCaptions.map((caption, index) => (
                 <article key={caption.id} className={'caption-item' + (selectedCaptionIds.includes(caption.id) ? ' is-selected' : '')} style={{ '--caption-index': index } as CSSProperties}>
-                  <label className="caption-select"><input type="checkbox" checked={selectedCaptionIds.includes(caption.id)} onChange={() => toggleCaptionSelection(caption.id)} /></label>
+                  {canEdit && <label className="caption-select"><input type="checkbox" checked={selectedCaptionIds.includes(caption.id)} onChange={() => toggleCaptionSelection(caption.id)} /></label>}
                   <p>{caption.text}</p>
-                  <div className="caption-item-actions"><Button size="sm" onClick={() => useCaption(caption.id)}><Plus />Use</Button><Button size="icon-sm" variant="ghost" aria-label={'Copy caption'} onClick={() => copyCaption(caption.id)}><Copy /></Button><Button size="icon-sm" variant="ghost" aria-label={'Delete caption'} onClick={() => deleteCaption(caption.id)}><Trash2 /></Button></div>
+                  <div className="caption-item-actions"><Button size="sm" disabled={captionUpdating} onClick={() => useCaption(caption.id)}><Plus />Use</Button><Button size="icon-sm" variant="ghost" aria-label="Copy caption" onClick={() => copyCaption(caption.id)}><Copy /></Button>{canEdit && <Button size="icon-sm" variant="ghost" aria-label="Delete caption" onClick={() => deleteCaption(caption.id)}><Trash2 /></Button>}</div>
                 </article>
               )) : <div className="caption-empty">No available captions. Promote one from used with Return.</div>}</div>
             </article>
@@ -2835,7 +2969,7 @@ export default function YsabelWorkspace() {
                   <p>{usedCaptions.length} selected</p>
                 </div>
                 <div className="captions-block-actions">
-                  {usedCaptions.length > 0 && <Button size="sm" variant="outline" onClick={() => {
+                  {canEdit && usedCaptions.length > 0 && <Button size="sm" variant="outline" onClick={() => {
                     const selected = usedCaptions.filter((caption) => selectedCaptionIds.includes(caption.id)).length;
                     if (selected === usedCaptions.length) deselectCaptionSet(usedCaptions);
                     else selectCaptionSet(usedCaptions);
@@ -2844,9 +2978,9 @@ export default function YsabelWorkspace() {
               </header>
               <div className="caption-list">{usedCaptions.length ? usedCaptions.map((caption, index) => (
                 <article key={caption.id} className={'caption-item caption-item--used' + (selectedCaptionIds.includes(caption.id) ? ' is-selected' : '')} style={{ '--caption-index': index } as CSSProperties}>
-                  <label className="caption-select"><input type="checkbox" checked={selectedCaptionIds.includes(caption.id)} onChange={() => toggleCaptionSelection(caption.id)} /></label>
+                  {canEdit && <label className="caption-select"><input type="checkbox" checked={selectedCaptionIds.includes(caption.id)} onChange={() => toggleCaptionSelection(caption.id)} /></label>}
                   <p>{caption.text}</p>
-                  <div className="caption-item-actions"><Button size="sm" variant="outline" onClick={() => removeUsedCaption(caption.id)}>Return</Button><Button size="icon-sm" variant="ghost" aria-label={'Copy caption'} onClick={() => copyCaption(caption.id)}><Copy /></Button><Button size="icon-sm" variant="ghost" aria-label={'Delete used caption'} onClick={() => deleteCaption(caption.id)}><Trash2 /></Button></div>
+                  <div className="caption-item-actions"><Button size="sm" variant="outline" disabled={captionUpdating} onClick={() => removeUsedCaption(caption.id)}>Return</Button><Button size="icon-sm" variant="ghost" aria-label="Copy caption" onClick={() => copyCaption(caption.id)}><Copy /></Button>{canEdit && <Button size="icon-sm" variant="ghost" aria-label="Delete used caption" onClick={() => deleteCaption(caption.id)}><Trash2 /></Button>}</div>
                 </article>
               )) : <div className="caption-empty">No used captions yet.</div>}</div>
             </article>
@@ -2855,7 +2989,7 @@ export default function YsabelWorkspace() {
 
         {canEdit && section === 'occasions' && <SectionLoader><OccasionsCalendar /></SectionLoader>}
         {(canEdit || userRole === 'ereza') && (erezaOpened || section === 'ereza') && <div style={{ display: section === 'ereza' ? 'grid' : 'none', minHeight: 0 }}><SectionLoader><ErezaPlanning token={authToken} isAdmin={canEdit} today={today} active={section === 'ereza'} /></SectionLoader></div>}
-        {userRole && (reviewOpened || section === 'review') && <div style={{ display: section === 'review' ? 'grid' : 'none', minHeight: 0 }}><SectionLoader><ErezaReview token={authToken} canUpload={userRole === 'ereza'} active={section === 'review'} today={today} prepareVideo={prepareReviewVideo} role={userRole} chatTarget={chatTarget} onTargetHandled={clearChatTarget} /></SectionLoader></div>}
+        {userRole && userRole !== 'captions' && (reviewOpened || section === 'review') && <div style={{ display: section === 'review' ? 'grid' : 'none', minHeight: 0 }}><SectionLoader><ErezaReview token={authToken} canUpload={userRole === 'ereza'} active={section === 'review'} today={today} prepareVideo={prepareReviewVideo} role={userRole} chatTarget={chatTarget} onTargetHandled={clearChatTarget} /></SectionLoader></div>}
 
         {canEdit && section === 'notes' && <section className="notes-page">
           <header><span className="page-kicker">Monthly creative record</span><h1>{notesMonthLabel} Notes</h1><p>Daily notes and monthly overviews are saved automatically.</p></header>
@@ -2942,7 +3076,7 @@ export default function YsabelWorkspace() {
                 <small className="post-date">{postAsset.plannedDate ? new Date(postAsset.plannedDate + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric' }) : 'Date not assigned'}</small>
               </div>
             </div>
-            {postReply && userRole ? <PreviewReply token={authToken} role={userRole} target={postReply} slide={postReply.anchor?.slideId ? [postAsset.id, ...postAsset.slides].indexOf(postReply.anchor.slideId) + 1 : undefined} onClose={() => setPostReply(null)} />
+            {postReply && userRole && userRole !== 'captions' ? <PreviewReply token={authToken} role={userRole} target={postReply} slide={postReply.anchor?.slideId ? [postAsset.id, ...postAsset.slides].indexOf(postReply.anchor.slideId) + 1 : undefined} onClose={() => setPostReply(null)} />
               : !presentation && !edit && publishedSnapshot?.positions.includes(postAsset.id) && <div className="post-chat-reply">
                 <Button variant="outline" onClick={() => {
                   const stage = postMedia.current;

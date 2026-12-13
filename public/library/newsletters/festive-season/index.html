@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Celebrating the Festive Season · Ysabel Garden</title>
+  <style>
+    @font-face{font-family:FestiveDidot;src:url("https://ysabelsociety.com/library/newsletters/festive-season/assets/festive-didot.ttf") format("truetype");font-style:normal;font-weight:400;font-display:swap}
+    @font-face{font-family:FestiveGaramond;src:url("https://ysabelsociety.com/library/newsletters/festive-season/assets/festive-garamond.ttf") format("truetype");font-style:normal;font-weight:400;font-display:swap}
+    @font-face{font-family:FestiveGaramond;src:url("https://ysabelsociety.com/library/newsletters/festive-season/assets/festive-garamond-italic.ttf") format("truetype");font-style:italic;font-weight:400;font-display:swap}
+    *{box-sizing:border-box}
+    :root{--green:#1b3129;--ink:#243b2c;--ivory:#f0e6d2;--gold:#ddc69e;--soft:#c5c5ad;--serif:FestiveGaramond,Garamond,Georgia,serif;--display:FestiveDidot,Didot,Georgia,serif}
+    html{background:#e7e3d9}
+    body{margin:0;padding:30px 16px 45px;color:var(--ivory);-webkit-font-smoothing:antialiased}
+    .newsletter{width:100%;max-width:680px;margin:auto;background:var(--green);overflow:hidden}
+    .cover{aspect-ratio:680/730;position:relative;isolation:isolate;text-align:center;color:var(--ink)}
+    .painting{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 50%;z-index:-3}
+    .cover::before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(15,35,24,.77),rgba(15,35,24,0) 23%),radial-gradient(ellipse 58% 26% at 50% 38%,rgba(248,232,203,.76),rgba(248,232,203,.13) 73%,transparent 100%);z-index:-2}
+    .cover::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 78%,rgba(27,49,41,.12) 84%,rgba(27,49,41,.73) 96%,#1b3129 100%);z-index:-1}
+    .brand{position:absolute;top:4.6%;left:0;right:0;display:flex;justify-content:center}
+    .brand img{display:block;width:142px;height:auto;filter:drop-shadow(0 1px 5px rgba(10,24,17,.5))}
+    .cover-copy{position:absolute;top:28%;left:20px;right:20px;text-shadow:0 1px 16px rgba(251,238,216,.62)}
+    .pretitle{margin:0 0 9px;font:italic 31px/1.1 var(--serif);color:#4a4c33}
+    h1{margin:0;font:normal clamp(40px,8.25vw,62px)/1.07 var(--display);letter-spacing:-2.2px}
+    .cover-subtitle{margin:23px 0 0;font:600 10px/1.5 Arial,Helvetica,sans-serif;letter-spacing:3.4px;text-transform:uppercase;color:#4b4c33}
+    .invitation{padding:35px 58px 0}
+    .salute{margin:0 0 17px;color:var(--gold);font:italic 29px/1.1 var(--serif)}
+    .letter{font:normal 22px/1.35 var(--serif);color:var(--ivory)}
+    .letter p{margin:0 0 17px}
+    .letter p:last-child{margin-bottom:0}
+    .dates-section{padding:35px 58px 0;text-align:center}
+    .music{margin:0 0 24px;color:var(--gold);font:400 10px/1.6 Arial,Helvetica,sans-serif;letter-spacing:2.5px;text-transform:uppercase}
+    .dates{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+    .date{position:relative}
+    .date + .date::before{content:"";width:1px;position:absolute;top:6px;bottom:6px;left:-12px;background:linear-gradient(transparent,rgba(214,193,154,.56),transparent)}
+    .weekday{margin:0 0 10px;color:var(--soft);font:400 10px/1.3 Arial,Helvetica,sans-serif;letter-spacing:2.3px;text-transform:uppercase}
+    .day{display:block;color:var(--ivory);font:400 52px/1 var(--display);letter-spacing:-1.3px}
+    .month{display:block;margin-top:9px;color:var(--ivory);font:italic 22px/1 var(--serif)}
+    .time{margin:27px 0 0;color:var(--gold);font:normal 22px/1.2 var(--serif)}
+    .only{margin:9px 0 0;color:var(--soft);font:italic 20px/1.2 var(--serif)}
+    .reservation{padding:25px 58px 38px;text-align:center}
+    .reservation a{display:inline-block;min-width:245px;max-width:100%;padding:15px 24px 13px;border:1px solid #ae9974;border-radius:5px;color:var(--ivory);text-decoration:none;font:normal 23px/1.05 var(--serif)}
+    .reservation a:hover{background:rgba(221,198,158,.07);border-color:var(--gold)}
+    .footer{text-align:center;padding:15px 28px 30px;color:var(--soft);font:400 10px/1.6 Arial,Helvetica,sans-serif}
+    .footer a{color:var(--gold);text-decoration:none;font-size:10px;letter-spacing:2px}
+    .footer p{margin:8px 0 0}
+    @media(max-width:520px){
+      body{padding:0}
+      .brand img{width:106px}
+      .cover-copy{top:29.5%}
+      .pretitle{font-size:25px;margin-bottom:7px}
+      h1{font-size:clamp(33px,8.9vw,49px);letter-spacing:-1.4px}
+      .cover-subtitle{font-size:8px;letter-spacing:2.3px;margin-top:14px}
+      .invitation{padding:25px 30px 0}
+      .salute{font-size:28px}
+      .letter{font-size:21px;line-height:1.32}
+      .dates-section{padding:30px 30px 0}
+      .music{font-size:9px;letter-spacing:1.9px}
+      .day{font-size:48px}
+      .reservation{padding:24px 30px 30px}
+      .reservation a{min-width:225px}
+    }
+  
+    .cover{aspect-ratio:2/3;color:#f5ead6}
+    .cover::before{background:linear-gradient(180deg,rgba(12,20,12,.47),rgba(12,20,12,.14) 43%,transparent 58%),radial-gradient(ellipse 57% 18% at 50% 27%,rgba(13,20,12,.60),rgba(13,20,12,.21) 62%,transparent 100%)}
+    .brand{top:4%}
+    .brand img{width:clamp(86px,26vw,142px)}
+    .cover-copy{top:20.5%;text-shadow:0 2px 15px rgba(0,0,0,.9)}
+    .pretitle,.cover-subtitle{color:#e9cda1}
+    h1{color:#f6ead5}
+
+  </style>
+<link rel="canonical" href="https://ysabelsociety.com/library/newsletters/festive-season/index.html">
+<meta name="description" content="Contemporary international live music on Thursday, 17 and 24 December, from 21:00. Only at Ysabel Garden.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Ysabel Society">
+<meta property="og:title" content="Celebrating the Festive Season · Ysabel Garden">
+<meta property="og:description" content="Contemporary international live music on Thursday, 17 and 24 December, from 21:00. Only at Ysabel Garden.">
+<meta property="og:url" content="https://ysabelsociety.com/library/newsletters/festive-season/index.html">
+<meta property="og:image" content="https://ysabelsociety.com/library/newsletters/festive-season/assets/festive-season-share-v1.jpg">
+<meta property="og:image:secure_url" content="https://ysabelsociety.com/library/newsletters/festive-season/assets/festive-season-share-v1.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Celebrating the Festive Season at Ysabel Garden, with an illustrated Christmas tree and warm lights">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Celebrating the Festive Season · Ysabel Garden">
+<meta name="twitter:description" content="Contemporary international live music on Thursday, 17 and 24 December, from 21:00. Only at Ysabel Garden.">
+<meta name="twitter:image" content="https://ysabelsociety.com/library/newsletters/festive-season/assets/festive-season-share-v1.jpg">
+<meta name="twitter:image:alt" content="Celebrating the Festive Season, live music on 17 and 24 December at 21:00">
+</head>
+<body>
+  <main class="newsletter">
+    <header class="cover">
+      <img class="painting" src="https://ysabelsociety.com/library/newsletters/festive-season/assets/festive-christmas-tree-v1.jpg" alt="An illustrated Christmas tree being decorated inside Ysabel Garden, beneath warm lights and the glass rooftop">
+      <div class="brand"><img src="https://ysabelsociety.com/library/newsletters/festive-season/assets/festive-ysabel-logo.svg" width="142" height="103" alt="Ysabel Society"></div>
+      <div class="cover-copy">
+        <p class="pretitle">Celebrating the</p>
+        <h1>Festive Season</h1>
+        <p class="cover-subtitle">Live Music Thursdays</p>
+      </div>
+    </header>
+    <section class="invitation" aria-label="The invitation">
+      <p class="salute">Dearest guests,</p>
+      <div class="letter">
+        <p>As the year draws to a close, we’d love to share a little more of it with you.</p>
+        <p>For the next two weeks, we’re bringing contemporary international live music to Thursday evenings at Ysabel Garden. A chance to gather with good company, raise a glass to the year we’ve shared, and welcome the festive season together.</p>
+        <p>Thank you for being part of our evenings. We look forward to making these Thursday evenings a little more special with you.</p>
+      </div>
+    </section>
+    <section class="dates-section" aria-label="17 and 24 December 2026, from 21:00">
+      <p class="music">Contemporary international live music</p>
+      <div class="dates">
+        <div class="date"><p class="weekday">Thursday</p><time datetime="2026-12-17T21:00:00+01:00"><span class="day">17</span><span class="month">December</span></time></div>
+        <div class="date"><p class="weekday">Thursday</p><time datetime="2026-12-24T21:00:00+01:00"><span class="day">24</span><span class="month">December</span></time></div>
+      </div>
+      <p class="time">From 21:00</p>
+      <p class="only">Only at Ysabel Garden</p>
+    </section>
+    <div class="reservation"><a href="https://www.sevenrooms.com/explore/rooftopkosovo/reservations/create/search" target="_blank" rel="noopener">Reserve your table</a></div>
+    <footer class="footer"><a href="https://ysabelsociety.com/" target="_blank" rel="noopener">YSABEL SOCIETY</a><p>Ukshin Hoti Street, Prishtina</p></footer>
+  </main>
+</body>
+</html>

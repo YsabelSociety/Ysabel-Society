@@ -1,6 +1,19 @@
 // Public, published editions only. Keep the newest edition first.
 export const newsletterArchive = [
   {
+    id: "festive-season",
+    title: "Celebrating the Festive Season",
+    venue: "Ysabel Garden",
+    published: "2026-12-13",
+    dateLabel: "13 December 2026",
+    description:
+      "Live Music Thursdays at Ysabel Garden. Join us for contemporary international live music on 17 and 24 December, from 21:00.",
+    href: "/library/newsletters/festive-season/index.html",
+    image: "/library/newsletters/festive-season/assets/festive-christmas-tree-v1.jpg",
+    imageAlt: "An illustrated Christmas tree being decorated beneath warm lights at Ysabel Garden",
+    imagePosition: "50% 56%",
+  },
+  {
     id: "garden-of-eden-anniversary",
     title: "The Garden of Eden",
     venue: "Ysabel Society",

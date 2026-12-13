@@ -9,7 +9,7 @@ export const newsletterArchive = [
     description:
       "Live Music Thursdays at Ysabel Garden. Join us for contemporary international live music on 17 and 24 December, from 21:00.",
     href: "/library/newsletters/festive-season/index.html",
-    image: "/library/newsletters/festive-season/assets/festive-christmas-tree-v1.jpg",
+    image: "/library/newsletters/festive-season/assets/festive-christmas-tree-v2.jpg",
     imageAlt: "An illustrated Christmas tree being decorated beneath warm lights at Ysabel Garden",
     imagePosition: "50% 56%",
   },

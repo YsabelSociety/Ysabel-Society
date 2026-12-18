@@ -167,6 +167,7 @@ button.chat-context-link:hover { background: #d6e1d1; cursor: pointer; }
 .chat-visual button:hover .chat-play { background: #465a42; }
 .chat-slides { display: flex; justify-content: space-between; align-items: center; padding: 3px 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .chat-slides button { display: grid; place-items: center; width: 40px; height: 32px; cursor: pointer; }
+.chat-content-card--post .chat-slides button { width: 44px; height: 40px; }
 .chat-slides button:disabled { opacity: .4; cursor: default; }
 .chat-slides button svg { width: 15px; }
 .chat-attachment audio { display: block; width: 100%; height: 40px; margin-block: 5px; }

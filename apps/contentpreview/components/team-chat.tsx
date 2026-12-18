@@ -7,7 +7,7 @@ import { ChatAvatar, ChatProfileEditor, useChatProfiles, type ChatProfiles } fro
 import { calendarToday } from '@/lib/calendar-today';
 import { storyDate } from '@/lib/stories';
 import { prependChatHistory, refreshChatHistory, type ChatPage } from '@/lib/chat-history';
-import { CHAT_ENDPOINT as endpoint, CHAT_NAMES, CONTENT_LABEL, MAX_CHAT_BYTES, MAX_CHAT_FILES, deleteChatMessage, formatChatFrame, sendChatText, uploadChatMessage, type ChatAttachment, type ChatContent, type ChatContext, type ChatPeer, type ChatRole, type ContentRef } from '@/lib/team-chat';
+import { CHAT_ENDPOINT as endpoint, CHAT_NAMES, CONTENT_LABEL, MAX_CHAT_BYTES, MAX_CHAT_FILES, deleteChatMessage, formatChatFrame, sendChatText, uploadChatMessage, type ChatAttachment, type ChatContent, type ChatPeer, type ChatRole, type ContentRef } from '@/lib/team-chat';
 import type { ChatUnread } from '@/lib/use-chat-alerts';
 import './team-chat.css';
 
@@ -17,10 +17,27 @@ const dateLabel = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'nume
 const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Tirane' });
 const formatDay = (day: string) => dateLabel.format(new Date(day + 'T12:00:00Z'));
 
-function ContextDetails({ content }: { content: ChatContext }) {
-  const slide = 'media' in content ? (content as ChatContent).media?.findIndex(item => item.id === content.anchor?.slideId) : undefined;
-  return <><small>{CONTENT_LABEL[content.kind]}{content.date && ' · ' + formatDay(content.date)}{content.time && ' · ' + content.time}</small><strong>{content.title}</strong>
-    {content.anchor && <small>{slide !== undefined && slide >= 0 ? `Slide ${slide + 1}` : content.anchor.slideId ? 'Selected slide' : ''}{content.anchor.atMs !== undefined && `${content.anchor.slideId ? ' · ' : ''}${formatChatFrame(content.anchor.atMs)}`}</small>}</>;
+function ContentCard({ content, onOpen }: { content: ChatContent; onOpen: (ref: ContentRef) => void }) {
+  const isPost = content.kind === 'post';
+  const slideCount = content.media?.length || 0;
+  const slide = content.media?.findIndex(item => item.id === content.anchor?.slideId) ?? -1;
+  const frame = content.anchor?.atMs;
+  const location = [slide >= 0 ? `Slide ${slide + 1}` : '', frame === undefined ? '' : formatChatFrame(frame)].filter(Boolean).join(' · ');
+  const title = isPost ? content.title.split(' · ', 1)[0] : content.title;
+  const details = <span>
+    <small>{CONTENT_LABEL[content.kind]}{!isPost && content.date && ' · ' + formatDay(content.date)}{!isPost && content.time && ' · ' + content.time}</small>
+    <strong>{title}</strong>
+    {location && <small>{location}</small>}
+  </span>;
+  return <div className={isPost ? 'chat-content-card chat-content-card--post' : 'chat-content-card'}>
+    <ChatContentMedia key={`${content.kind}:${content.id}`} content={content}
+      openPost={isPost ? (slideId, atMs) => onOpen({ ...content, anchor: { slideId, atMs } }) : undefined} />
+    {content.available ? <button type="button" className="chat-context-link" onClick={() => onOpen(content)}>
+      {details}
+      {isPost && <span className="chat-view-post">{slideCount > 1 ? `View all ${slideCount} slides` : 'View post'}</span>}
+      <ArrowUpRight aria-hidden="true" />
+    </button> : <div className="chat-context-link">{details}</div>}
+  </div>;
 }
 
 function MessageText({ body }: { body: string }) {
@@ -309,12 +326,7 @@ function Room({ token, role, peer, today, onOpen, body, setBody, markRead, profi
             <article className="chat-message" data-sender={message.sender}>
             <div className="chat-message-details"><strong>{mine ? 'You' : CHAT_NAMES[message.sender]}</strong><time dateTime={new Date(message.createdAt).toISOString()}>{clock.format(message.createdAt)}</time></div>
             {message.replyTo && <div className="chat-quote"><small>{parent ? 'Reply to ' + (parent.sender === role ? 'you' : CHAT_NAMES[parent.sender]) : 'Reply to an earlier message'}</small>{parent && <span>{replyText(parent)}</span>}</div>}
-            {message.content && <div className="chat-content-card">
-              <ChatContentMedia key={`${message.content.kind}:${message.content.id}`} content={message.content} />
-              {message.content.available
-                ? <button type="button" className="chat-context-link" onClick={() => onOpen(message.content!)}><span><ContextDetails content={message.content} /></span><ArrowUpRight aria-hidden="true" /></button>
-                : <div className="chat-context-link"><span><ContextDetails content={message.content} /></span></div>}
-            </div>}
+            {message.content && <ContentCard content={message.content} onOpen={onOpen} />}
             {Boolean(message.attachments?.length) && <SharedFiles messageId={message.id} files={message.attachments!} />}
             {message.body && <MessageText body={message.body} />}
             <div className="chat-message-actions">

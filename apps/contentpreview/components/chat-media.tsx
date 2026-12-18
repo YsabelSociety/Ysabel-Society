@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, Download, FileText, Image, Play } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Download, Expand, FileText, Image, Play } from 'lucide-react';
 import { useMediaVisibility } from '@/components/media-preview';
 import { captureVideoCover } from '@/lib/video-cover';
 import { CHAT_ENDPOINT, seekChatFrame, type ChatAttachment, type ChatContent } from '@/lib/team-chat';
 
-function ChatVisual({ source, poster, video = false, fallbackFrame = false, label, atMs }: {
-  source: string; poster?: string; video?: boolean; fallbackFrame?: boolean; label: string; atMs?: number;
+function ChatVisual({ source, poster, video = false, fallbackFrame = false, label, atMs, openPreview }: {
+  source: string; poster?: string; video?: boolean; fallbackFrame?: boolean; label: string; atMs?: number; openPreview?: () => void;
 }) {
   const { ref, visible } = useMediaVisibility(true);
   const [seen, setSeen] = useState(false);
@@ -26,7 +26,10 @@ function ChatVisual({ source, poster, video = false, fallbackFrame = false, labe
   }, [seen, failed, fallbackFrame, play, poster, source, video, atMs]);
   const image = frame || (failed || !poster ? (video ? null : source) : poster);
   return <span className="chat-visual" ref={ref}>
-    {video ? (play
+    {openPreview ? <button type="button" className="chat-preview-trigger" aria-label={label} onClick={openPreview}>
+      {seen && image && <img src={image} alt="" decoding="async" onError={() => setFailed(true)} />}
+      <span className="chat-preview-expand">{video ? <Play aria-hidden="true" /> : <Expand aria-hidden="true" />}</span>
+    </button> : video ? (play
       ? <video src={source} controls autoPlay playsInline preload="metadata" aria-label={label} onLoadedMetadata={event => seekChatFrame(event.currentTarget, atMs)} />
       : <button type="button" aria-label={'Play ' + label} onClick={() => setPlay(true)}>
         {seen && image && <img src={image} alt="" decoding="async" onError={() => setFailed(true)} />}
@@ -35,7 +38,7 @@ function ChatVisual({ source, poster, video = false, fallbackFrame = false, labe
   </span>;
 }
 
-export function ChatContentMedia({ content }: { content: ChatContent }) {
+export function ChatContentMedia({ content, openPost }: { content: ChatContent; openPost?: (slideId: string, atMs?: number) => void }) {
   const media = content.media || [];
   const anchorIndex = media.findIndex(item => item.id === content.anchor?.slideId);
   const [slide, setSlide] = useState<number | null>(null);
@@ -46,9 +49,12 @@ export function ChatContentMedia({ content }: { content: ChatContent }) {
   const source = item.publicPath ? '/contentpreview-app' + item.publicPath : `/contentpreview/api/${api}/${encodeURIComponent(item.id)}`;
   const variant = content.kind === 'review' ? 'poster' : 'thumbnail';
   const poster = item.publicPath ? (item.video ? undefined : source) : source + '?variant=' + variant;
+  const atMs = content.anchor?.slideId ? (anchorIndex === position ? content.anchor.atMs : undefined) :
+    (position === 0 ? content.anchor?.atMs : undefined);
   return <div className="chat-content-media">
-    <ChatVisual key={item.id} source={source} poster={poster} video={item.video} fallbackFrame label={content.title}
-      atMs={!content.anchor?.slideId || anchorIndex === position ? content.anchor?.atMs : undefined} />
+    <ChatVisual key={item.id + '-' + position} source={source} poster={poster} video={item.video} fallbackFrame
+      label={openPost ? (media.length > 1 ? `Open post at slide ${position + 1} of ${media.length}` : 'Open shared post') : content.title}
+      atMs={atMs} openPreview={openPost && (() => openPost(item.id, atMs))} />
     {media.length > 1 && <div className="chat-slides" aria-label="Post slides">
       <button type="button" disabled={position === 0} aria-label="Previous slide" onClick={() => setSlide(position - 1)}><ArrowLeft /></button>
       <span>{position + 1} / {media.length}</span>

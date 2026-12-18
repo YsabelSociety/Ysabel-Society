@@ -150,11 +150,18 @@ button.chat-context-link:hover { background: #d6e1d1; cursor: pointer; }
 .team-chat :is(button, textarea):focus-visible { outline: 2px solid #657f5d; outline-offset: 2px; }
 .chat-content-card, .chat-attachments { display: grid; gap: 7px; width: min(310px, 100%); margin: 8px 0 5px; }
 .chat-content-card>.chat-context-link { margin-top: 0; }
+.chat-content-card--post { gap: 0; }
+.chat-content-card--post > .chat-context-link { min-height: 52px; border-top: 1px solid #becbb9; border-left: 0; border-radius: 0 0 7px 7px; }
+.chat-view-post { margin-left: auto; font-size: 12px; font-weight: 600; }
 .chat-content-media, .chat-attachment { overflow: hidden; min-width: 0; border-radius: 6px; background: #e1e7da; }
+.chat-content-card--post .chat-content-media { border-radius: 7px 7px 0 0; }
 .chat-visual { position: relative; display: block; width: 100%; aspect-ratio: 4 / 3; overflow: hidden; background: #212921; }
 .chat-visual > button { display: block; width: 100%; height: 100%; cursor: pointer; }
 .chat-visual img, .chat-visual video { display: block; width: 100%; height: 100%; object-fit: contain; }
 .chat-visual > button:focus-visible { outline-offset: -3px; }
+.chat-preview-expand { position: absolute; right: 9px; bottom: 9px; display: grid; width: 32px; height: 32px; place-items: center; border: 1px solid #ffffff68; border-radius: 50%; background: #202921e6; color: #fffdf4; }
+.chat-preview-expand svg { width: 15px; height: 15px; }
+.chat-preview-trigger:hover .chat-preview-expand { background: #3c523f; }
 .chat-play { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); display: grid; place-items: center; width: 45px; height: 45px; border: 1px solid #ffffff9e; border-radius: 50%; color: #f9f7ee; background: #293527d9; transition: background 150ms ease; }
 .chat-play svg { width: 18px; height: 18px; }
 .chat-visual button:hover .chat-play { background: #465a42; }

@@ -1360,6 +1360,7 @@ export default function YsabelWorkspace() {
   const [openCoverForId, setOpenCoverForId] = useState<string | null>(null);
   const [galleryPreviewId, setGalleryPreviewId] = useState<string | null>(null);
   const [postId, setPostId] = useState<string | null>(null);
+  const [sharedPost, setSharedPost] = useState<ContentRef | null>(null);
   const [saveState, setSaveState] = useState<'Saved' | 'Saving…' | 'Not saved — check connection'>('Saved');
   const [mediaProcessing, setMediaProcessing] = useState('');
   const [uploadTasks, setUploadTasks] = useState<UploadTask[]>([]);
@@ -1416,7 +1417,12 @@ export default function YsabelWorkspace() {
   const displayAssets = edit ? assets : (publishedSnapshot?.assets || assets);
   const publishedById = useMemo(() => publishedSnapshot && new Map(publishedSnapshot.assets.map(asset => [asset.id, asset])), [publishedSnapshot]);
   const displayById = edit ? byId : publishedById || byId;
-  const postAsset = postId ? displayById.get(postId) || null : null;
+  const sharedPublication = sharedPost ? publications.find(publication => publication.boardId === sharedPost.scope) : undefined;
+  const sharedSnapshot = useMemo(() => readPublishedSnapshot(sharedPublication), [sharedPublication]);
+  const postAssets = sharedPost ? sharedSnapshot?.assets || [] : displayAssets;
+  const postAsset = sharedPost ? postAssets.find(asset => asset.id === sharedPost.id) ?? null :
+    postId ? displayById.get(postId) || null : null;
+  const postPreviewAnchor = sharedPost ? sharedPost.anchor : postStart;
   const used = useMemo(() => new Set(Object.values(feeds).flat().filter(Boolean)), [feeds]);
   const calendar = useMemo(() => getBoardCalendar(activeBoard?.name), [activeBoard?.name]);
   const notesMonth = noteSelection?.month || today.slice(0, 7);
@@ -1745,7 +1751,7 @@ export default function YsabelWorkspace() {
     if (mediaDeletionInFlight.current) await persistenceQueue.current.catch(() => undefined);
     setMediaSelectMode(false); setMediaSelection([]); setMediaDeleteFeedback(null); deletedMediaIds.current.clear();
     setUserRole(null); setEdit(false); setSection('feed'); setSelectedId(null); setPostId(null); setGalleryPreviewId(null); setErezaOpened(false); setStoriesOpened(false);
-    setChatPeer('team'); setChatTarget(null); setChatOpenError(''); setPostReply(null); setPostStart(undefined);
+    setChatPeer('team'); setChatTarget(null); setChatOpenError(''); setPostReply(null); setPostStart(undefined); setSharedPost(null);
     setReviewOpened(false);
     workspaceLoader.clear();
     storyWeekLoader.clear();
@@ -2464,16 +2470,14 @@ export default function YsabelWorkspace() {
     if (!userRole || (target.kind === 'story' && !canOpenSection(userRole, 'stories'))) return;
     if (target.kind === 'post') {
       const publication = publications.find(item => item.boardId === target.scope);
-      if (!readPublishedSnapshot(publication)?.positions.includes(target.id) || !boards.some(board => board.id === target.scope && !board.archived)) {
+      const snapshot = readPublishedSnapshot(publication);
+      if (!snapshot?.positions.includes(target.id) || !snapshot.assets.some(asset => asset.id === target.id) ||
+        !boards.some(board => board.id === target.scope && !board.archived)) {
         setChatOpenError('This post is no longer available in your preview.');
         return;
       }
-      switchBoard(target.scope);
-      setPostStart(target.anchor);
       setPostReply(null);
-      setEdit(false);
-      setPostId(target.id);
-      setSection('feed');
+      setSharedPost(target);
       return;
     }
     setChatTarget(target);
@@ -3099,7 +3103,7 @@ export default function YsabelWorkspace() {
           onDetails={() => { setGalleryPreviewId(null); setSelectedId(asset.id); setEdit(true); }} />;
       })()}
       <Dialog open={Boolean(postAsset)} onOpenChange={open => {
-        if (!open) { setPostId(null); setPostReply(null); setPostStart(undefined); }
+        if (!open) { setPostId(null); setPostReply(null); setPostStart(undefined); setSharedPost(null); }
       }}>
         <DialogContent className="post-dialog" showCloseButton>
           <DialogHeader className="sr-only"><DialogTitle>Instagram post preview</DialogTitle><DialogDescription>Preview of the selected planned Instagram post.</DialogDescription></DialogHeader>
@@ -3107,30 +3111,30 @@ export default function YsabelWorkspace() {
             <div className="post-layout">
               <div className="post-media" ref={postMedia} onLoadedMetadataCapture={event => {
                 const target = event.target;
-                if (!(target instanceof HTMLVideoElement) || postStart?.atMs === undefined) return;
+                if (!(target instanceof HTMLVideoElement) || postPreviewAnchor?.atMs === undefined) return;
                 const slide = target.closest<HTMLElement>('[data-slide-id]')?.dataset.slideId || postAsset.id;
-                if (!postStart.slideId || postStart.slideId === slide) seekChatFrame(target, postStart.atMs);
+                if (!postPreviewAnchor.slideId || postPreviewAnchor.slideId === slide) seekChatFrame(target, postPreviewAnchor.atMs);
               }}>
-                <CarouselVisual key={postAsset.id} asset={postAsset} assets={displayAssets} startSlide={postStart?.slideId} contain />
+                <CarouselVisual key={postAsset.id} asset={postAsset} assets={postAssets} startSlide={postPreviewAnchor?.slideId} contain />
               </div>
               <div className="post-copy-panel">
                 <header><BrandAvatar size="sm" /><span><strong>{instagramProfile.username}</strong><small>{instagramProfile.location}</small></span><MoreHorizontal /></header>
                 <div className="post-caption"><BrandAvatar size="sm" /><p><strong>{instagramProfile.username}</strong> {postAsset.caption || 'A study in taste, art and rhythm.'}</p></div>
                 <div className="post-actions"><span><Heart /><MessageCircle /><Send /></span><Download /></div>
                 <strong className="likes">Liked by the Ysabel Society team</strong>
-                <small className="post-date">{postAsset.plannedDate ? new Date(postAsset.plannedDate + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric' }) : 'Date not assigned'}</small>
+                {!sharedPost && <small className="post-date">{postAsset.plannedDate ? new Date(postAsset.plannedDate + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric' }) : 'Date not assigned'}</small>}
               </div>
             </div>
             {postReply && userRole && userRole !== 'captions' ? <PreviewReply token={authToken} role={userRole} target={postReply} slide={postReply.anchor?.slideId ? [postAsset.id, ...postAsset.slides].indexOf(postReply.anchor.slideId) + 1 : undefined} onClose={() => setPostReply(null)} />
-              : !presentation && !edit && publishedSnapshot?.positions.includes(postAsset.id) && <div className="post-chat-reply">
+              : !presentation && (sharedPost || (!edit && publishedSnapshot?.positions.includes(postAsset.id))) && <div className="post-chat-reply">
                 <PreviewReplyButton label="Reply to this post or slide" onClick={() => {
                   const stage = postMedia.current;
                   const slideId = stage?.querySelector<HTMLElement>('[data-active-slide="true"]')?.dataset.slideId;
                   const atMs = chatFrame(currentGridVideo(stage));
-                  setPostReply({ kind: 'post', scope: activeBoardId, id: postAsset.id, anchor: slideId || atMs !== undefined ? { slideId, atMs } : undefined });
+                  setPostReply({ kind: 'post', scope: sharedPost?.scope ?? activeBoardId, id: postAsset.id, anchor: slideId || atMs !== undefined ? { slideId, atMs } : undefined });
                 }} />
               </div>}
-            {canEdit && !presentation && !postReply && <div className="post-edit-cover">
+            {canEdit && !presentation && !postReply && !sharedPost && <div className="post-edit-cover">
               <span>Change only the cover. Keep the rest of your carousel.</span>
               <Button variant="outline" onClick={() => { const id = postAsset.id; setPostId(null); setEdit(true); setSection('feed'); if (positions.includes(id) && byId.has(id)) { setSelectedId(id); setOpenCoverForId(id); } }}>{positions.includes(postAsset.id) ? 'Change cover' : 'Edit current draft'}</Button>
             </div>}

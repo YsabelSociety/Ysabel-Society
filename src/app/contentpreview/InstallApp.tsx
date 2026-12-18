@@ -12,6 +12,15 @@ export default function InstallApp() {
   const [instructions, setInstructions] = useState(false);
   const [ios, setIos] = useState(false);
   useEffect(() => {
+    const forwardPushClick = (event: MessageEvent) => {
+      if (event.data?.kind !== 'ysabel-push-open') return;
+      const target = event.data.target;
+      if (typeof target !== 'string' || !/^(chat=(team|admin|viewer|ereza)|review=[a-f0-9-]{36})$/i.test(target)) return;
+      window.history.replaceState(window.history.state, '', '#' + target);
+      const iframe = document.querySelector<HTMLIFrameElement>('iframe[title="Ysabel Society Content Media Preview"]');
+      iframe?.contentWindow?.postMessage(event.data, location.origin);
+    };
+    navigator.serviceWorker?.addEventListener('message', forwardPushClick);
     const standalone = window.matchMedia('(display-mode: standalone)');
     const update = () => setInstalled(standalone.matches || Boolean((navigator as Navigator & { standalone?: boolean }).standalone));
     update();
@@ -22,6 +31,7 @@ export default function InstallApp() {
     window.addEventListener('appinstalled', complete);
     standalone.addEventListener('change', update);
     return () => {
+      navigator.serviceWorker?.removeEventListener('message', forwardPushClick);
       window.removeEventListener('beforeinstallprompt', capture);
       window.removeEventListener('appinstalled', complete);
       standalone.removeEventListener('change', update);

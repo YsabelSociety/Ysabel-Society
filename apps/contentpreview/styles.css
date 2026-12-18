@@ -949,6 +949,9 @@ article.selected .library-selection-mark { border-color: #1d3428; background: #1
 .workspace-chat-alert svg { flex: 0 0 auto; width: 17px; }
 .workspace-chat-alert-close { display: grid; place-items: center; width: 34px; height: 36px; border-radius: 5px; }
 .workspace-chat-alert-close:hover { background: #e5ece0; }
+.topbar-actions > .device-notifications-button { display: inline-flex !important; color: #39503b; }
+.device-notifications-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.device-notifications-error { color: #824039; }
 @keyframes workspace-chat-alert-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .workspace-chat-alert { animation: none; } }
 .rail-more-menu[data-slot="dropdown-menu-content"] { width: min(248px, calc(100vw - 24px)); padding: 5px; border: 1px solid #d8dbce; background: #f7f6f0; color: #303b2f; border-radius: 9px; }

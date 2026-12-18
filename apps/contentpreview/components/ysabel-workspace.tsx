@@ -40,6 +40,7 @@ import MediaFileDrop from '@/components/media-file-drop';
 import VirtualMediaGrid from '@/components/virtual-media-grid';
 import SlideSequence from '@/components/slide-sequence';
 import CoverPicker from '@/components/cover-picker';
+import { DeviceNotifications } from '@/components/device-notifications';
 import PreviewReply, { PreviewReplyButton } from '@/components/preview-reply';
 import { saveCoverChange } from '@/lib/carousel-cover';
 import { coverSize, dragCropPosition } from '@/lib/grid-framing';
@@ -2428,6 +2429,36 @@ export default function YsabelWorkspace() {
     setSection('chat');
   };
 
+  useEffect(() => {
+    if (!workspaceReady || !userRole || userRole === 'captions') return;
+    const openNotification = () => {
+      try {
+        const top = window.top;
+        if (!top || top.location.origin !== location.origin) return;
+        const hash = top.location.hash.slice(1);
+        const chat = /^chat=(team|admin|viewer|ereza)$/.exec(hash);
+        const upload = /^review=([a-f0-9-]{36})$/i.exec(hash);
+        if (!chat && !upload) return;
+        top.history.replaceState(top.history.state, '', top.location.pathname + top.location.search);
+        if (chat && (chat[1] === 'team' || chat[1] !== userRole)) {
+          setChatOpenError('');
+          setChatPeer(chat[1] as ChatPeer);
+          setSection('chat');
+        } else if (upload && userRole === 'admin') {
+          setChatTarget({ kind: 'review', scope: '', id: upload[1] });
+          setReviewOpened(true);
+          setSection('review');
+        }
+      } catch { /* The app can also run outside the branded page. */ }
+    };
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin === window.location.origin && event.source === window.parent && event.data?.kind === 'ysabel-push-open') openNotification();
+    };
+    window.addEventListener('message', onMessage);
+    openNotification();
+    return () => window.removeEventListener('message', onMessage);
+  }, [workspaceReady, userRole]);
+
   const openChatContent = (target: ContentRef) => {
     setChatOpenError('');
     if (!userRole || (target.kind === 'story' && !canOpenSection(userRole, 'stories'))) return;
@@ -2750,6 +2781,7 @@ export default function YsabelWorkspace() {
             {edit && <Button className="publish-button" size="sm" disabled={publishing} onClick={publishBoard}><Upload /><span>{publishing ? 'Publishing…' : 'Publish changes'}</span></Button>}
             <Button variant="outline" size="sm" onClick={() => setPresentation(true)}><Maximize2 />Present</Button>
             </>}
+            {userRole && userRole !== 'captions' && <DeviceNotifications key={authToken} token={authToken} admin={userRole === 'admin'} />}
             <Button className="logout-button" variant="ghost" size="icon-sm" aria-label="Log out" title="Log out" onClick={logout}><LogOut /></Button>
             {logoutError && <span className="publish-error" role="alert">{logoutError}</span>}
           </div>

@@ -1,7 +1,7 @@
 export type ChatRole = 'admin' | 'viewer' | 'ereza';
 export type ChatPeer = ChatRole | 'team';
 export type ChatAnchor = { slideId?: string; atMs?: number };
-export type ContentRef = { kind: 'post' | 'story' | 'review'; scope: string; id: string; anchor?: ChatAnchor };
+export type ContentRef = { kind: 'post' | 'story' | 'review' | 'reel'; scope: string; id: string; anchor?: ChatAnchor };
 export type ChatContext = ContentRef & { title: string; date: string | null; time?: string };
 export type ChatMedia = { id: string; video: boolean; publicPath?: string };
 export type ChatContent = ChatContext & { available: boolean; media?: ChatMedia[] };
@@ -30,7 +30,7 @@ export function uploadChatMessage(token: string, message: string, files: File[],
   });
 }
 export const CHAT_NAMES: Record<ChatPeer, string> = { team: 'Team', admin: 'Arber', viewer: 'Baton', ereza: 'Ereza' };
-export const CONTENT_LABEL: Record<ContentRef['kind'], string> = { post: 'Instagram post', story: 'Instagram story', review: 'Ereza Story / Reel' };
+export const CONTENT_LABEL: Record<ContentRef['kind'], string> = { post: 'Instagram post', story: 'Instagram story', review: 'Ereza Story / Reel', reel: 'Reel Videos' };
 
 export function isInstagramReply(content: ContentRef | null) {
   return content?.kind === 'post' || content?.kind === 'story';

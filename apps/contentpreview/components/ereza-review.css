@@ -31,6 +31,13 @@
 .ereza-review-plans strong { display: block; font-size: 14px; overflow-wrap: anywhere; }
 .ereza-review-plans small { font-size: 12px; color: #52604d; }
 .ereza-review-row { display: grid; grid-auto-flow: column; grid-auto-columns: clamp(136px, 25vw, 215px); gap: 12px; overflow-x: auto; padding: 3px 3px 10px; scroll-snap-type: x proximity; }
+.reel-review .ereza-review-row { grid-auto-flow: row; grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 20px; overflow: visible; }
+.reel-review .ereza-review-poster { aspect-ratio: 9 / 14; max-height: 400px; }
+.reel-review .ereza-review-card strong { white-space: normal; overflow-wrap: anywhere; font-size: 16px; }
+.reel-review-comment { margin-top: 9px; min-height: 40px; }
+@media (max-width: 640px) {
+  .reel-review .ereza-review-row { grid-template-columns: repeat(auto-fill, minmax(min(100%, 145px), 1fr)); gap: 16px; }
+}
 .ereza-review-tile { position: relative; min-width: 0; scroll-snap-align: start; }
 .ereza-review-card { display: grid; gap: 6px; min-width: 0; width: 100%; text-align: left; cursor: pointer; }
 .ereza-review-card:focus-visible { outline: 2px solid #5f724e; }

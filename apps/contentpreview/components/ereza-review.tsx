@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CalendarDays, Check, CirclePlay, Clock3, RefreshCw, Trash2, Upload, Video } from 'lucide-react';
+import { CalendarDays, Check, CirclePlay, Clock3, MessageCircle, RefreshCw, Trash2, Upload, Video } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -21,12 +21,13 @@ type Progress = { title: string; phase: string; index: number; total: number; pe
 const path = '/contentpreview/api/ereza-review';
 const production = ['ysabelsociety.com', 'www.ysabelsociety.com'];
 const uploadPath = () => production.includes(location.hostname) ? 'https://ysabel-society-media-preview.arberhalili1.chatgpt.site/api/ereza-review' : path;
-const reviewSource = (id: string) => path + '/' + id;
+const reviewQuery = (reels: boolean, params = '') => reels ? '?space=reels' + (params ? '&' + params : '') : params ? '?' + params : '';
+const reviewSource = (id: string, reels: boolean, params?: string) => path + '/' + id + reviewQuery(reels, params);
 const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Tirane' });
 const day = new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Europe/Tirane' });
 const dayTitle = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
 const postingLabel = (value: string) => dayTitle.format(new Date(value + 'T12:00:00Z'));
-function ReviewCover({ id, eager = false }: { id: string; eager?: boolean }) {
+function ReviewCover({ id, reels, eager = false }: { id: string; reels: boolean; eager?: boolean }) {
   const { ref, visible } = useMediaVisibility(!eager);
   const [missing, setMissing] = useState(false);
   const [frame, setFrame] = useState<string | null>(null);
@@ -36,7 +37,7 @@ function ReviewCover({ id, eager = false }: { id: string; eager?: boolean }) {
     if (!missing || !seen) return;
     const controller = new AbortController();
     let url: string | undefined;
-    void captureVideoCover(reviewSource(id), controller.signal).then(image => {
+    void captureVideoCover(reviewSource(id, reels), controller.signal).then(image => {
       if (!image || controller.signal.aborted) return;
       url = URL.createObjectURL(image);
       setFrame(url);
@@ -45,38 +46,44 @@ function ReviewCover({ id, eager = false }: { id: string; eager?: boolean }) {
       controller.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [id, missing, seen]);
-  const source = missing ? frame : reviewSource(id) + '?variant=poster';
+  }, [id, reels, missing, seen]);
+  const source = missing ? frame : reviewSource(id, reels, 'variant=poster');
   return <span ref={ref} className="ereza-review-poster">
     {seen && source && <img src={source} alt="" decoding="async" onError={() => setMissing(true)} />}
     <CirclePlay aria-hidden="true" />
   </span>;
 }
 
-function ReviewPlayer({ id, title, token, role, startFrame, startReply }: { id: string; title: string; token: string; role: ChatRole; startFrame?: number; startReply: boolean }) {
+function ReviewPlayer({ id, title, token, role, reels, startFrame, startReply }: {
+  id: string; title: string; token: string; role: ChatRole; reels: boolean; startFrame?: number; startReply: boolean;
+}) {
   const player = useRef<HTMLVideoElement>(null);
   const [started, setStarted] = useState(startFrame !== undefined);
-  const [reply, setReply] = useState<ContentRef | null>(() => startReply ? { kind: 'review', scope: '', id } : null);
+  const kind = reels ? 'reel' : 'review';
+  const [reply, setReply] = useState<ContentRef | null>(() => startReply ? { kind, scope: '', id } : null);
   const [error, setError] = useState('');
   const showError = () => setError('This video could not be played. Please try again.');
   return <>
     <div className="ereza-review-player">
-      <video ref={player} src={reviewSource(id)} aria-label={title} aria-hidden={!started}
+      <video ref={player} src={reviewSource(id, reels)} aria-label={title} aria-hidden={!started}
         tabIndex={started ? 0 : -1} controls={started} playsInline preload={startFrame === undefined ? 'none' : 'auto'}
         onLoadedMetadata={event => seekChatFrame(event.currentTarget, startFrame)}
         onPlaying={() => { setStarted(true); setError(''); }} onError={showError} />
       {!started && <button type="button" className="ereza-review-play" aria-label={'Play ' + title} onClick={() => {
         setError('');
         void player.current?.play().catch(showError);
-      }}><ReviewCover id={id} eager /></button>}
+      }}><ReviewCover id={id} reels={reels} eager /></button>}
     </div>
     {error && <p className="ereza-review-error" role="alert">{error}</p>}
     {reply ? <PreviewReply token={token} role={role} target={reply} onClose={() => setReply(null)} /> :
-      <PreviewReplyButton className="ereza-review-reply" label="Reply to this video" onClick={() => {
-        const atMs = started ? chatFrame(player.current) : undefined;
-        setReply({ kind: 'review', scope: '', id, anchor: atMs === undefined ? undefined : { atMs } });
-      }} />}
+      reels ? <Button variant="outline" onClick={openReply}><MessageCircle />{role === 'admin' ? 'Send to Baton for review' : 'Comment to Arber'}</Button> :
+        <PreviewReplyButton className="ereza-review-reply" label="Reply to this video" onClick={openReply} />}
   </>;
+
+  function openReply() {
+    const atMs = started ? chatFrame(player.current) : undefined;
+    setReply({ kind, scope: '', id, anchor: atMs === undefined ? undefined : { atMs } });
+  }
 }
 
 function sendPart(url: string, token: string, chunk: Blob, onProgress: (bytes: number) => void) {
@@ -96,9 +103,9 @@ function sendPart(url: string, token: string, chunk: Blob, onProgress: (bytes: n
   });
 }
 
-export default function ErezaReview({ token, canUpload, active, today, prepareVideo, role, chatTarget, onTargetHandled }: {
+export default function ErezaReview({ token, canUpload, active, today, prepareVideo, role, chatTarget, onTargetHandled, reels = false, onOpenChat }: {
   token: string; canUpload: boolean; active: boolean; today: string; prepareVideo: (file: File) => Promise<File>;
-  role: ChatRole; chatTarget: ContentRef | null; onTargetHandled: () => void;
+  role: ChatRole; chatTarget: ContentRef | null; onTargetHandled: () => void; reels?: boolean; onOpenChat?: () => void;
 }) {
   const [videos, setVideos] = useState<Review[]>([]);
   const [schedule, setSchedule] = useState<ScheduleItem[]>([]);
@@ -122,24 +129,26 @@ export default function ErezaReview({ token, canUpload, active, today, prepareVi
   const listRevision = useRef(0);
   const currentWeek = weekOf(today);
   const allowedDays = Array.from({ length: 14 }, (_, index) => storyDate(currentWeek, index));
-  const validDrafts = drafts.length > 0 && drafts.every(item => item.title.trim() && allowedDays.includes(item.plannedDate));
+  const validDrafts = drafts.length > 0 && drafts.every(item => item.title.trim() && (reels || allowedDays.includes(item.plannedDate)));
   const read = useCallback(async () => {
     const revision = ++listRevision.current;
     try {
-      const response = await fetch(path, { cache: 'no-store', headers: { authorization: `Bearer ${token}` } });
+      const response = await fetch(path + reviewQuery(reels), { cache: 'no-store', headers: { authorization: `Bearer ${token}` } });
       if (!response.ok) throw Error();
       const data = await response.json();
+      const reviews = data.reviews as Review[];
       if (revision === listRevision.current) {
-        setVideos(data.reviews);
+        setVideos(reviews);
         setSchedule(Array.isArray(data.schedule) ? data.schedule : []);
         setLoadError('');
       }
+      return reviews;
     } catch { if (revision === listRevision.current) setLoadError('Could not load review videos. Please retry.'); }
-    finally { setLoading(false); }
-  }, [token]);
+    finally { if (revision === listRevision.current) setLoading(false); }
+  }, [reels, token]);
   useEffect(() => {
     if (!active) { setSelected(null); setBrowsingWeek('current'); return; }
-    void read();
+    if (chatTarget?.kind !== (reels ? 'reel' : 'review')) void read();
     const tick = window.setInterval(() => {
       const now = Date.now();
       setVideos(current => current.filter(video => video.expiresAt > now));
@@ -148,19 +157,24 @@ export default function ErezaReview({ token, canUpload, active, today, prepareVi
     const onFocus = () => { if (!document.hidden) void read(); };
     document.addEventListener('visibilitychange', onFocus);
     return () => { window.clearInterval(tick); document.removeEventListener('visibilitychange', onFocus); };
-  }, [active, read]);
+  }, [active, read, reels, chatTarget?.kind]);
   useEffect(() => {
-    if (!active || chatTarget?.kind !== 'review' || loading) return;
-    const clip = videos.find(video => video.id === chatTarget.id && video.expiresAt > Date.now());
-    if (clip) {
-      const week = clip.plannedDate && weekOf(clip.plannedDate);
-      setBrowsingWeek(week === currentWeek ? 'current' : week === storyDate(currentWeek, 7) ? 'next' : 'other');
-      setStartFrame(chatTarget.anchor?.atMs);
-      setStartReply(false);
-      setSelected(clip);
-    } else setLoadError('This review video is no longer available.');
-    onTargetHandled();
-  }, [active, chatTarget, loading, videos, currentWeek, onTargetHandled]);
+    if (!active || chatTarget?.kind !== (reels ? 'reel' : 'review')) return;
+    let cancelled = false;
+    void read().then(reviews => {
+      if (cancelled) return;
+      const clip = reviews?.find(video => video.id === chatTarget.id && video.expiresAt > Date.now());
+      if (clip) {
+        const week = clip.plannedDate && weekOf(clip.plannedDate);
+        setBrowsingWeek(week === currentWeek ? 'current' : week === storyDate(currentWeek, 7) ? 'next' : 'other');
+        setStartFrame(chatTarget.anchor?.atMs);
+        setStartReply(false);
+        setSelected(clip);
+      } else if (reviews) setLoadError('This review video is no longer available.');
+      onTargetHandled();
+    });
+    return () => { cancelled = true; };
+  }, [active, chatTarget, currentWeek, onTargetHandled, read, reels]);
   useEffect(() => {
     if (!busy) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
@@ -169,7 +183,7 @@ export default function ErezaReview({ token, canUpload, active, today, prepareVi
   }, [busy]);
 
   async function send(suffix: string, body: unknown, method: 'POST' | 'DELETE' = 'POST') {
-    const response = await fetch(uploadPath() + suffix, {
+    const response = await fetch(uploadPath() + suffix + reviewQuery(reels), {
       method, cache: 'no-store',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
       body: method === 'POST' ? JSON.stringify(body) : undefined,
@@ -231,7 +245,7 @@ export default function ErezaReview({ token, canUpload, active, today, prepareVi
           const chunk = task.prepared.slice(offset, offset + size);
           const percent = (bytes: number) => Math.min(99, Math.floor(100 * (offset + bytes) / task.prepared!.size));
           status('Uploading video', percent(0));
-          task.parts.push(await sendPart(uploadPath() + `/${task.id}?part=${part}`, token, chunk,
+          task.parts.push(await sendPart(uploadPath() + `/${task.id}` + reviewQuery(reels, `part=${part}`), token, chunk,
             bytes => status('Uploading video', percent(bytes))));
         }
         status('Saving for review');
@@ -239,7 +253,7 @@ export default function ErezaReview({ token, canUpload, active, today, prepareVi
         const cover = await task.cover;
         if (cover) {
           // Older or unavailable cover endpoints fall back to a frame from the video.
-          await fetch(uploadPath() + `/${task.id}?variant=poster`, {
+          await fetch(uploadPath() + `/${task.id}` + reviewQuery(reels, 'variant=poster'), {
             method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': cover.type },
             body: cover, signal: AbortSignal.timeout(5000),
           }).catch(() => undefined);
@@ -274,25 +288,26 @@ export default function ErezaReview({ token, canUpload, active, today, prepareVi
   }
   for (const video of videos) {
     const key = video.plannedDate;
-    if (browsingWeek === 'other' ? !key || !allowedDays.includes(key) : key && key >= weekStart && key <= endOfWeek) {
-      groupFor(key || '').clips.push(video);
+    if (reels || (browsingWeek === 'other' ? !key || !allowedDays.includes(key) : key && key >= weekStart && key <= endOfWeek)) {
+      groupFor(reels ? '' : key || '').clips.push(video);
     }
   }
   const formatWeek = (date: string) => {
     const week = weekOf(date);
     return `${weekTitle(week, currentWeek)} · ${shortDate(week)}–${shortDate(storyDate(week, 6))}`;
   };
-  return <section className="ereza-review">
+  return <section className={reels ? 'ereza-review reel-review' : 'ereza-review'}>
     <header className="ereza-review-header">
-      <div><h1>Ereza Stories/ Reels</h1><p>Videos are available for review for seven days after upload.</p></div>
+      <div><h1>{reels ? 'Reel Videos' : 'Ereza Stories/ Reels'}</h1><p>{reels ? 'Private review · Arber and Baton' : 'Videos are available for review for seven days after upload.'}</p></div>
       <div className="ereza-review-actions">
         <Button variant="outline" size="icon" aria-label="Refresh review videos" onClick={() => void read()}><RefreshCw /></Button>
+        {onOpenChat && <Button variant="outline" onClick={onOpenChat}><MessageCircle />Private chat</Button>}
         {canUpload && <><input ref={input} type="file" accept="video/*,.mkv,.avi,.wmv,.flv,.mts,.m2ts,.mpeg,.mpg,.3gp,.3g2,.ogv" multiple hidden onChange={event => {
           const files = Array.from(event.target.files || []);
           event.target.value = '';
           if (!files.length || uploading.current) return;
           setDrafts(files.map(file => ({ file, title: (file.name.replace(/\.[^.]+$/, '') || 'Review video').slice(0, 180), plannedDate: today, format: 'Reel' })));
-        }} /><Button disabled={busy} onClick={() => input.current?.click()}><Upload />Upload videos</Button></>}
+        }} /><Button disabled={busy} onClick={() => input.current?.click()}><Upload />{reels ? 'Upload reels' : 'Upload videos'}</Button></>}
       </div>
     </header>
     {progress && <div className="ereza-review-upload">
@@ -306,17 +321,17 @@ export default function ErezaReview({ token, canUpload, active, today, prepareVi
     {message && <p className="ereza-review-status" role="status"><Check size={16} />{message}</p>}
     {loadError && <p className="ereza-review-error" role="alert">{loadError}</p>}
     {uploadError && <div className="ereza-review-error" role="alert"><p>{uploadError}</p><Button disabled={busy} variant="outline" onClick={() => void upload()}>Retry upload</Button></div>}
-    <div className="ereza-review-week">
+    {!reels && <div className="ereza-review-week">
       <div role="group" aria-label="Review schedule week">
         <button type="button" aria-pressed={browsingWeek === 'current'} onClick={() => setBrowsingWeek('current')}>This week</button>
         <button type="button" aria-pressed={browsingWeek === 'next'} onClick={() => setBrowsingWeek('next')}>Next week</button>
         {(outsideDates || browsingWeek === 'other') && <button type="button" aria-pressed={browsingWeek === 'other'} onClick={() => setBrowsingWeek('other')}>Other videos</button>}
       </div>
       {browsingWeek !== 'other' && <p><CalendarDays size={16} />{shortDate(weekStart)}–{shortDate(endOfWeek)} · {endOfWeek.slice(0, 4)} · Prishtina time</p>}
-    </div>
-    {loading ? <p className="ereza-review-empty" role="status">Loading review schedule…</p> : !groups.size && !loadError && <div className="ereza-review-empty"><Video /><h2>{browsingWeek === 'other' ? 'No other videos to review' : `Nothing planned ${browsingWeek === 'next' ? 'next' : 'this'} week`}</h2></div>}
+    </div>}
+    {loading ? <p className="ereza-review-empty" role="status">{reels ? 'Loading reels…' : 'Loading review schedule…'}</p> : !groups.size && !loadError && <div className="ereza-review-empty"><Video /><h2>{reels ? 'No reels to review yet' : browsingWeek === 'other' ? 'No other videos to review' : `Nothing planned ${browsingWeek === 'next' ? 'next' : 'this'} week`}</h2></div>}
     {Array.from(groups).sort(([a], [b]) => a.localeCompare(b)).map(([key, { plans, clips }]) => <section className="ereza-review-day" key={key}>
-      <h2>{key ? postingLabel(key) : 'No posting day set'}{key === today && <span className="ereza-review-today">Today</span>}</h2>
+      {!reels && <h2>{key ? postingLabel(key) : 'No posting day set'}{key === today && <span className="ereza-review-today">Today</span>}</h2>}
       {plans.length > 0 && <ul className="ereza-review-plans" aria-label={'Calendar Plan for ' + postingLabel(key)}>{plans.map(plan => <li key={plan.id}>
         <span>{plan.time || 'Time TBD'}</span>
         <div><strong>{plan.title}</strong><small>{plan.venue} · {plan.format}</small></div>
@@ -324,17 +339,18 @@ export default function ErezaReview({ token, canUpload, active, today, prepareVi
       </li>)}</ul>}
       {clips.length > 0 && <div className="ereza-review-row">{clips.map(video => <article className="ereza-review-tile" key={video.id}>
         <button type="button" className="ereza-review-card" onClick={() => { if (video.expiresAt > Date.now()) { setStartFrame(undefined); setStartReply(false); setSelected(video); } }}>
-          <ReviewCover id={video.id} /><strong>{video.title}</strong>
+          <ReviewCover id={video.id} reels={reels} /><strong>{video.title}</strong>
           <span><CalendarDays />{video.plannedDate ? `${video.format || 'Video'} · Planned ${postingLabel(video.plannedDate)}` : `Uploaded ${date.format(video.uploadedAt)}`}</span>
-          <span><Clock3 />Expires {date.format(video.expiresAt)}</span>
+          {!reels && <span><Clock3 />Expires {date.format(video.expiresAt)}</span>}
         </button>
-        <PreviewReplyButton label={'Reply to ' + video.title} onClick={() => { if (video.expiresAt > Date.now()) { setStartFrame(undefined); setStartReply(true); setSelected(video); } }} />
+        {reels ? <Button className="reel-review-comment" size="sm" variant="outline" onClick={() => { setStartFrame(undefined); setStartReply(true); setSelected(video); }}><MessageCircle />{canUpload ? 'Send for review' : 'Comment'}</Button> :
+          <PreviewReplyButton label={'Reply to ' + video.title} onClick={() => { if (video.expiresAt > Date.now()) { setStartFrame(undefined); setStartReply(true); setSelected(video); } }} />}
         {canUpload && <button type="button" className="ereza-review-delete" aria-label={'Delete ' + video.title} title="Delete video" onClick={() => { setDeleteError(''); setDeleteTarget(video); }}><Trash2 size={16} /></button>}
       </article>)}</div>}
     </section>)}
     <Dialog open={drafts.length > 0} onOpenChange={open => { if (!open) setDrafts([]); }}>
       <DialogContent className="ereza-review-submit">
-        <DialogHeader><DialogTitle>Prepare for review</DialogTitle><DialogDescription>Give each video a title and tell Baton and the admin when it’s planned to go out.</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>Prepare for review</DialogTitle><DialogDescription>{reels ? 'Give each reel a title before adding it to the private review space.' : 'Give each video a title and tell Baton and the admin when it’s planned to go out.'}</DialogDescription></DialogHeader>
         <form onSubmit={event => {
           event.preventDefault();
           if (!validDrafts || busy) return;
@@ -347,13 +363,13 @@ export default function ErezaReview({ token, canUpload, active, today, prepareVi
             return <fieldset key={index} className="ereza-review-fields">
               <legend>{draft.file.name}</legend>
               <label>Video title<Input required maxLength={180} value={draft.title} onChange={event => change({ title: event.target.value })} /></label>
-              <label>Format<select value={draft.format} onChange={event => change({ format: event.target.value as ReviewFormat })}><option>Reel</option><option>Story</option></select></label>
+              {!reels && <><label>Format<select value={draft.format} onChange={event => change({ format: event.target.value as ReviewFormat })}><option>Reel</option><option>Story</option></select></label>
               <label>Planned posting day<select required value={draft.plannedDate} onChange={event => change({ plannedDate: event.target.value })}>
                 {!allowedDays.includes(draft.plannedDate) && <option disabled value={draft.plannedDate}>Choose a new day</option>}
                 {[0, 7].map(offset => <optgroup key={offset} label={offset === 0 ? 'This week' : 'Next week'}>
                   {STORY_DAYS.map((_, index) => <option key={index} value={allowedDays[offset + index]}>{storyDayLabel(currentWeek, offset + index)}{allowedDays[offset + index] === today ? ' · Today' : ''}</option>)}
                 </optgroup>)}
-              </select></label>
+              </select></label></>}
             </fieldset>;
           })}
           <div className="ereza-review-submit-actions"><Button type="button" variant="outline" onClick={() => setDrafts([])}>Cancel</Button><Button type="submit" disabled={!validDrafts || busy}><Upload />Upload for review</Button></div>
@@ -361,14 +377,14 @@ export default function ErezaReview({ token, canUpload, active, today, prepareVi
       </DialogContent>
     </Dialog>
     <AlertDialog open={Boolean(deleteTarget)} onOpenChange={open => { if (!open && !deleting) setDeleteTarget(null); }}>
-      <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Delete video?</AlertDialogTitle><AlertDialogDescription>{deleteTarget?.title} will be removed from Ereza Stories/ Reels for everyone.</AlertDialogDescription></AlertDialogHeader>
+      <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Delete video?</AlertDialogTitle><AlertDialogDescription>{deleteTarget?.title} will be removed from {reels ? 'Reel Videos' : 'Ereza Stories/ Reels'}.</AlertDialogDescription></AlertDialogHeader>
         {deleteError && <p role="alert" className="ereza-review-error">{deleteError}</p>}
         <AlertDialogFooter><AlertDialogCancel disabled={deleting}>Keep video</AlertDialogCancel><Button variant="destructive" disabled={deleting} onClick={() => void remove()}>{deleting ? 'Deleting…' : 'Delete video'}</Button></AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
     <Dialog open={Boolean(selected)} onOpenChange={open => { if (!open) setSelected(null); }}>
-      {selected && <DialogContent className="ereza-review-dialog"><DialogHeader><DialogTitle>{selected.title}</DialogTitle><DialogDescription>{selected.plannedDate ? `${selected.format || 'Video'} · ${postingLabel(selected.plannedDate)} · ${formatWeek(selected.plannedDate)} · ` : ''}Expires {date.format(selected.expiresAt)}</DialogDescription></DialogHeader>
-        <ReviewPlayer key={selected.id} id={selected.id} title={selected.title} token={token} role={role} startFrame={startFrame} startReply={startReply} />
+      {selected && <DialogContent className="ereza-review-dialog"><DialogHeader><DialogTitle>{selected.title}</DialogTitle><DialogDescription>{reels ? 'Private reel review' : `${selected.plannedDate ? `${selected.format || 'Video'} · ${postingLabel(selected.plannedDate)} · ${formatWeek(selected.plannedDate)} · ` : ''}Expires ${date.format(selected.expiresAt)}`}</DialogDescription></DialogHeader>
+        <ReviewPlayer key={selected.id} id={selected.id} title={selected.title} token={token} role={role} reels={reels} startFrame={startFrame} startReply={startReply} />
       </DialogContent>}
     </Dialog>
   </section>;

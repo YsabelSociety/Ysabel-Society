@@ -15,9 +15,11 @@ export function PreviewReplyButton({ label, onClick, className = '', disabled = 
 export default function PreviewReply({ token, role, target, slide, onClose }: {
   token: string; role: ChatRole; target: ContentRef; slide?: number; onClose: () => void;
 }) {
-  const privateReply = role === 'viewer' && isInstagramReply(target);
-  const [peer, setPeer] = useState<ChatPeer>(privateReply ? 'admin' : 'team');
-  const [body, setBody] = useState('');
+  const privatePeer = target.kind === 'reel' ? (role === 'admin' ? 'viewer' : 'admin') :
+    role === 'viewer' && isInstagramReply(target) ? 'admin' : null;
+  const [recipient, setRecipient] = useState<ChatPeer>('team');
+  const peer = privatePeer ?? recipient;
+  const [body, setBody] = useState(target.kind === 'reel' && role === 'admin' ? 'Please review this reel.' : '');
   const [status, setStatus] = useState<'idle' | 'sending' | 'sent'>('idle');
   const [error, setError] = useState('');
   const id = useRef<string | null>(null);
@@ -43,7 +45,7 @@ export default function PreviewReply({ token, role, target, slide, onClose }: {
   return <form className="preview-reply" onSubmit={send} aria-label="Reply from preview">
     <header><strong>{location || 'Reply'}</strong><button type="button" aria-label="Close reply" disabled={status === 'sending'} onClick={onClose}><X /></button></header>
     {status === 'sent' ? <div className="preview-reply-sent"><p role="status"><Check />Sent to {CHAT_NAMES[peer]}</p><Button type="button" size="sm" variant="outline" onClick={onClose}>Done</Button></div> : <>
-      {privateReply ? <p>Private reply to <strong>{CHAT_NAMES.admin}</strong></p> : <label>To<select value={peer} disabled={status === 'sending'} onChange={event => { setPeer(event.target.value as ChatPeer); id.current = null; }}>
+      {privatePeer ? <p>Private message to <strong>{CHAT_NAMES[privatePeer]}</strong></p> : <label>To<select value={peer} disabled={status === 'sending'} onChange={event => { setRecipient(event.target.value as ChatPeer); id.current = null; }}>
         {peers.map(item => <option key={item} value={item}>{CHAT_NAMES[item]}</option>)}
       </select></label>}
       <div className="preview-reply-input"><textarea autoFocus aria-label="Write a reply" value={body} rows={2} maxLength={2000} readOnly={status === 'sending'}

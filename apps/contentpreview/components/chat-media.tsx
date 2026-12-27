@@ -45,10 +45,13 @@ export function ChatContentMedia({ content, openPost }: { content: ChatContent; 
   const position = Math.min(Math.max(0, slide ?? anchorIndex), media.length - 1);
   const item = media[position];
   if (!content.available || !item) return null;
-  const api = content.kind === 'review' ? 'ereza-review' : 'media';
-  const source = item.publicPath ? '/contentpreview-app' + item.publicPath : `/contentpreview/api/${api}/${encodeURIComponent(item.id)}`;
-  const variant = content.kind === 'review' ? 'poster' : 'thumbnail';
-  const poster = item.publicPath ? (item.video ? undefined : source) : source + '?variant=' + variant;
+  const review = content.kind === 'review' || content.kind === 'reel';
+  const api = review ? 'ereza-review' : 'media';
+  const query = content.kind === 'reel' ? 'space=reels&' : '';
+  const base = `/contentpreview/api/${api}/${encodeURIComponent(item.id)}`;
+  const source = item.publicPath ? '/contentpreview-app' + item.publicPath : base + (query ? '?space=reels' : '');
+  const variant = review ? 'poster' : 'thumbnail';
+  const poster = item.publicPath ? (item.video ? undefined : source) : base + '?' + query + 'variant=' + variant;
   const atMs = content.anchor?.slideId ? (anchorIndex === position ? content.anchor.atMs : undefined) :
     (position === 0 ? content.anchor?.atMs : undefined);
   return <div className="chat-content-media">

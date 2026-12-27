@@ -2,7 +2,7 @@
 
 import {
   Archive, ArrowLeftRight, CalendarDays, CalendarHeart, Check, ChevronDown, ChevronLeft, ChevronRight,
-  Compass, Copy, Download, Expand, Grid3X3, Heart, Home, Images, Maximize2, Menu,
+  Compass, Copy, Download, Expand, Film, Grid3X3, Heart, Home, Images, Maximize2, Menu,
   MessageCircle, CirclePlay, MessagesSquare, Bell,
   ListChecks, LockKeyhole, LogOut, Monitor, MoreHorizontal, Move, NotebookPen, Pause, Play, Plus, Redo2,
   RotateCcw, Search, Send, Settings, SlidersHorizontal, Smartphone, Sparkles, Trash2, Undo2,
@@ -71,15 +71,16 @@ const InstagramStories = lazy(loadStories);
 const OccasionsCalendar = lazy(loadOccasions);
 const ErezaPlanning = lazy(loadEreza);
 const preloadSection = (section: string) => {
-  const load = section === 'stories' ? loadStories : section === 'occasions' ? loadOccasions : section === 'ereza' ? loadEreza : section === 'review' ? loadReview : section === 'chat' ? loadChat : null;
+  const load = section === 'stories' ? loadStories : section === 'occasions' ? loadOccasions : section === 'ereza' ? loadEreza : section === 'review' || section === 'reels' ? loadReview : section === 'chat' ? loadChat : null;
   if (load) void load().catch(() => undefined);
 };
 
 type ViewMode = 'mobile' | 'desktop' | 'grid';
-type Section = 'feed' | 'stories' | 'media' | 'occasions' | 'notes' | 'captions' | 'ereza' | 'review' | 'chat' | 'archive' | 'settings';
+type Section = 'feed' | 'stories' | 'media' | 'occasions' | 'notes' | 'captions' | 'ereza' | 'review' | 'reels' | 'chat' | 'archive' | 'settings';
 type UserRole = 'admin' | 'viewer' | 'ereza' | 'captions';
 function canOpenSection(role: UserRole, section: Section) {
   if (role === 'captions') return section === 'captions';
+  if (section === 'reels') return role === 'admin' || role === 'viewer';
   return role === 'admin' || section === 'feed' || section === 'review' || section === 'chat' || (role === 'ereza' ? section === 'ereza' : section === 'stories');
 }
 type RearrangeMode = 'swap' | 'insert';
@@ -669,6 +670,7 @@ export function WorkspaceNavigation({ section, onNavigate, role = 'admin', unrea
     { label: 'Community Captions', value: 'captions', icon: MessageCircle, mobileLabel: 'Captions' },
     { label: 'Calendar Plan', value: 'ereza', icon: CalendarDays },
     { label: 'Ereza Stories/ Reels', value: 'review', icon: Video },
+    { label: 'Reel Videos', value: 'reels', icon: Film, mobileLabel: 'Reels' },
     { label: 'Chat', value: 'chat', icon: MessagesSquare, mobileLabel: 'Chat' },
     { label: 'Archive', value: 'archive', icon: Archive },
     { label: 'Settings', value: 'settings', icon: Settings },
@@ -1322,6 +1324,7 @@ export default function YsabelWorkspace() {
   const [storiesOpened, setStoriesOpened] = useState(false);
   const [erezaOpened, setErezaOpened] = useState(false);
   const [reviewOpened, setReviewOpened] = useState(false);
+  const [reelsOpened, setReelsOpened] = useState(false);
   const [editRequested, setEdit] = useState(false);
   const edit = canEdit && editRequested;
   const [presentation, setPresentation] = useState(false);
@@ -1753,6 +1756,7 @@ export default function YsabelWorkspace() {
     setUserRole(null); setEdit(false); setSection('feed'); setSelectedId(null); setPostId(null); setGalleryPreviewId(null); setErezaOpened(false); setStoriesOpened(false);
     setChatPeer('team'); setChatTarget(null); setChatOpenError(''); setPostReply(null); setPostStart(undefined); setSharedPost(null);
     setReviewOpened(false);
+    setReelsOpened(false);
     workspaceLoader.clear();
     storyWeekLoader.clear();
     uploadRecords.current.clear();
@@ -2467,7 +2471,8 @@ export default function YsabelWorkspace() {
 
   const openChatContent = (target: ContentRef) => {
     setChatOpenError('');
-    if (!userRole || (target.kind === 'story' && !canOpenSection(userRole, 'stories'))) return;
+    if (!userRole || (target.kind === 'story' && !canOpenSection(userRole, 'stories')) ||
+      (target.kind === 'reel' && !canOpenSection(userRole, 'reels'))) return;
     if (target.kind === 'post') {
       const publication = publications.find(item => item.boardId === target.scope);
       const snapshot = readPublishedSnapshot(publication);
@@ -2482,6 +2487,7 @@ export default function YsabelWorkspace() {
     }
     setChatTarget(target);
     if (target.kind === 'story') { setStoriesOpened(true); setSection('stories'); }
+    else if (target.kind === 'reel') { setReelsOpened(true); setSection('reels'); }
     else { setReviewOpened(true); setSection('review'); }
   };
 
@@ -2744,6 +2750,7 @@ export default function YsabelWorkspace() {
         }
         if (value === 'ereza') setErezaOpened(true);
         if (value === 'review') setReviewOpened(true);
+        if (value === 'reels') setReelsOpened(true);
         if (value === 'notes') setNoteSelection(null);
         setSection(value);
       }} />
@@ -3039,6 +3046,10 @@ export default function YsabelWorkspace() {
         {canEdit && section === 'occasions' && <SectionLoader><OccasionsCalendar /></SectionLoader>}
         {(canEdit || userRole === 'ereza') && (erezaOpened || section === 'ereza') && <div style={{ display: section === 'ereza' ? 'grid' : 'none', minHeight: 0 }}><SectionLoader><ErezaPlanning token={authToken} isAdmin={canEdit} today={today} active={section === 'ereza'} /></SectionLoader></div>}
         {userRole && userRole !== 'captions' && (reviewOpened || section === 'review') && <div style={{ display: section === 'review' ? 'grid' : 'none', minHeight: 0 }}><SectionLoader><ErezaReview token={authToken} canUpload={userRole === 'ereza'} active={section === 'review'} today={today} prepareVideo={prepareReviewVideo} role={userRole} chatTarget={chatTarget} onTargetHandled={clearChatTarget} /></SectionLoader></div>}
+        {(userRole === 'admin' || userRole === 'viewer') && (reelsOpened || section === 'reels') && <div style={{ display: section === 'reels' ? 'grid' : 'none', minHeight: 0 }}>
+          <SectionLoader><ErezaReview reels token={authToken} canUpload={userRole === 'admin'} active={section === 'reels'}
+            today={today} prepareVideo={prepareReviewVideo} role={userRole} chatTarget={chatTarget} onTargetHandled={clearChatTarget}
+            onOpenChat={() => openChat(userRole === 'admin' ? 'viewer' : 'admin')} /></SectionLoader></div>}
 
         {canEdit && section === 'notes' && <section className="notes-page">
           <header><span className="page-kicker">Monthly creative record</span><h1>{notesMonthLabel} Notes</h1><p>Daily notes and monthly overviews are saved automatically.</p></header>

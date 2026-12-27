@@ -8,6 +8,56 @@
 
 .page > header > div:nth-child(2) { padding: 18px 0 0; }
 .page > header > div:nth-child(2) img { width: clamp(104px, 10vw, 140px); }
+.tribute {
+  position: relative;
+  padding: clamp(52px, 6.5vw, 104px) clamp(38px, 6vw, 72px) clamp(68px, 8vw, 124px);
+  background: #0c1c16;
+  color: #dfded3;
+  text-align: center;
+  font: 400 clamp(17px, 1.35vw, 20px)/1.66 Georgia, "Times New Roman", serif;
+}
+.read {
+  position: absolute;
+  inset: auto 0 100%;
+  margin: auto;
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  color: var(--gold);
+}
+.read:hover, .read:focus-visible { color: white; }
+.tribute p {
+  max-width: 36em;
+  margin-inline: auto;
+  text-wrap: balance;
+}
+.tribute p + p { margin-top: 1.35em; }
+.tribute .dedication {
+  max-width: 21em;
+  font: 400 clamp(28px, 3vw, 43px)/1.23 "Riffiral Regular", Georgia, serif;
+  color: var(--ivory);
+}
+.dedication::after {
+  content: "";
+  display: block;
+  width: 56px;
+  height: 1px;
+  margin: clamp(28px, 3vw, 42px) auto;
+  background: var(--gold);
+  opacity: .7;
+}
+@media (max-width: 880px) {
+  :global(body):has(.page) :global(button[aria-label="Scroll to top"]) {
+    right: 4px;
+    width: 28px;
+    height: 28px;
+  }
+}
+@media (max-width: 540px) {
+  .tribute .dedication { font-size: clamp(25px, 7.2vw, 28px); }
+  .tribute p:not(.dedication) { text-align: left; text-wrap: pretty; }
+}
 .theater {
   position: relative;
   isolation: isolate;

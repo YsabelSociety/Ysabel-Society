@@ -24,6 +24,25 @@ export default function DocumentaryPage() {
     <div className={styles.page}>
       <Header />
       <Film />
+      <section id="tribute" className={styles.tribute} aria-label="Acknowledgements">
+        <a className={styles.read} href="#tribute" aria-label="Read the dedication">
+          <svg width="24" height="14" viewBox="0 0 24 14" fill="none" aria-hidden="true">
+            <path d="m2 2 10 9L22 2" stroke="currentColor" strokeWidth="1.2" />
+          </svg>
+        </a>
+        <p className={styles.dedication}>
+          This documentary is a tribute to everyone who contributed to the creation of Ysabel and to those who continue to shape its story today.
+        </p>
+        <p>
+          To our architects, contractors, artisans and creative partners, thank you for believing in what once seemed impossible and bringing it to life with extraordinary dedication.
+        </p>
+        <p>
+          To our team, thank you for giving Ysabel its soul, for the countless hours behind the scenes and the warmth you bring to every guest, every day.
+        </p>
+        <p>
+          And to our clients and guests, thank you for your trust, your honesty, and for choosing Ysabel as the setting for so many of your most cherished moments. You continue to shape who we are and who we aspire to become.
+        </p>
+      </section>
     </div>
   );
 }

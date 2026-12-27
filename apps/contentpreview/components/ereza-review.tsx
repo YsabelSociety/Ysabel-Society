@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CalendarDays, Check, CirclePlay, Clock3, MessageCircle, RefreshCw, Trash2, Upload, Video } from 'lucide-react';
+import { CalendarDays, Check, CirclePlay, Clock3, Download, MessageCircle, RefreshCw, Trash2, Upload, Video } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -396,6 +396,7 @@ export default function ErezaReview({ token, canUpload, active, today, prepareVi
     <Dialog open={Boolean(selected)} onOpenChange={open => { if (!open) setSelected(null); }}>
       {selected && <DialogContent className="ereza-review-dialog"><DialogHeader><DialogTitle>{selected.title}</DialogTitle><DialogDescription>{reels ? 'Private reel review' : `${selected.plannedDate ? `${selected.format || 'Video'} · ${postingLabel(selected.plannedDate)} · ${formatWeek(selected.plannedDate)} · ` : ''}Expires ${date.format(selected.expiresAt)}`}</DialogDescription></DialogHeader>
         <ReviewPlayer key={selected.id} id={selected.id} title={selected.title} token={token} role={role} reels={reels} startFrame={startFrame} startReply={startReply} />
+        {(role === 'admin' || canUpload) && <a className="media-download-link" href={reviewSource(selected.id, reels, 'download=1')} download={`${selected.title}.mp4`}><Download aria-hidden="true" />Download video</a>}
       </DialogContent>}
     </Dialog>
   </section>;

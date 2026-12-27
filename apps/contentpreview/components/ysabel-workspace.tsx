@@ -372,6 +372,11 @@ function mediaUrl(asset: Pick<Asset, 'id' | 'url' | 'publicPath'>) {
   return source.startsWith('/contentpreview/api/media/') ? source.split('?')[0] : source;
 }
 
+function mediaDownload(asset: Asset) {
+  if (!asset.url.startsWith('/contentpreview/api/media/')) return undefined;
+  return { href: `${asset.url}${asset.url.includes('?') ? '&' : '?'}download=1`, name: asset.fileName };
+}
+
 type MediaVariant = 'thumbnail' | 'display';
 type OptimizedMedia = { thumbnail: Blob | null; display: Blob | null };
 type VideoConverter = import('@ffmpeg/ffmpeg').FFmpeg;
@@ -2963,6 +2968,7 @@ export default function YsabelWorkspace() {
             )}
             <VirtualMediaGrid key={libraryFilter} items={filteredAssets} renderItem={(asset) => {
               const selected = selectedMediaIds.has(asset.id);
+              const download = mediaDownload(asset);
               return (
                 <article key={asset.id} className={selected ? 'selected' : ''}>
                   <button
@@ -2990,7 +2996,10 @@ export default function YsabelWorkspace() {
                     <small>{asset.format} · {asset.category}</small>
                   </button>
                   {!mediaSelectMode && (
-                    <button className="library-delete-one" type="button" aria-label={'Delete ' + asset.name} title="Permanently delete file" disabled={mediaDeleteDisabled} onClick={() => void deleteMedia([asset.id])}><Trash2 /></button>
+                    <>
+                      <button className="library-delete-one" type="button" aria-label={'Delete ' + asset.name} title="Permanently delete file" disabled={mediaDeleteDisabled} onClick={() => void deleteMedia([asset.id])}><Trash2 /></button>
+                      {download && <a className="library-download-one" href={download.href} download={download.name} aria-label={'Download ' + asset.name} title="Download file"><Download aria-hidden="true" /></a>}
+                    </>
                   )}
                 </article>
               );
@@ -3136,6 +3145,7 @@ export default function YsabelWorkspace() {
         const list = filteredAssets.some(item => item.id === asset.id) ? filteredAssets : assets;
         const next = (step: number) => setGalleryPreviewId(list[(list.findIndex(item => item.id === asset.id) + step + list.length) % list.length].id);
         return <GalleryViewer key={asset.id} name={asset.name} source={asset.url} thumbnail={mediaVariantUrl(asset.url, 'thumbnail') || asset.url} preview={mediaVariantUrl(asset.url, 'display') || asset.url}
+          download={canEdit ? mediaDownload(asset) : undefined}
           video={isVideoAsset(asset) ? <AssetVisual asset={{ ...asset, cropZoom: 100 }} original contain /> : undefined}
           onClose={() => setGalleryPreviewId(null)} onPrevious={() => next(-1)} onNext={() => next(1)}
           onDetails={() => { setGalleryPreviewId(null); setSelectedId(asset.id); setEdit(true); }} />;

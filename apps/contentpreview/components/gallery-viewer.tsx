@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import './gallery-viewer.css';
 import { ProgressiveImage } from './media-preview';
 
 const noRecovery = () => Promise.resolve(null);
 
-export default function GalleryViewer({ name, source, preview, thumbnail, video, onClose, onPrevious, onNext, onDetails }: {
-  name: string; source: string; preview: string; thumbnail?: string; video?: ReactNode;
+export default function GalleryViewer({ name, source, preview, thumbnail, video, download, onClose, onPrevious, onNext, onDetails }: {
+  name: string; source: string; preview: string; thumbnail?: string; video?: ReactNode; download?: { href: string; name: string };
   onClose: () => void; onPrevious: () => void; onNext: () => void; onDetails: () => void;
 }) {
   const [zoom, setZoom] = useState(1);
@@ -54,6 +54,6 @@ export default function GalleryViewer({ name, source, preview, thumbnail, video,
           onLoad={() => setLoaded(true)} onError={() => setFailed(true)} />}
       </div>{originalRequested && !loaded && <span className="gallery-load-status" role="status">{failed ? 'Original unavailable — showing preview' : 'Loading full resolution…'}</span>}</>}
     </div>
-    <footer><button onClick={onPrevious} aria-label="Previous media"><ChevronLeft /></button>{!video && <><button onClick={() => setZoom(value => clamp(value - .25))} aria-label="Zoom out" disabled={zoom === 1}><ZoomOut /></button><span>{Math.round(zoom * 100)}%</span><button onClick={() => setZoom(value => clamp(value + .25))} aria-label="Zoom in" disabled={zoom === 5}><ZoomIn /></button><button onClick={reset} title="Fit image"><RotateCcw /><span>Fit</span></button><button disabled={originalRequested && !failed} onClick={() => { setFailed(false); setOriginalRequested(true); }}>{loaded ? 'Original quality' : 'Load original'}</button></>}<button onClick={onDetails}>Details</button><button onClick={onNext} aria-label="Next media"><ChevronRight /></button></footer>
+    <footer><button onClick={onPrevious} aria-label="Previous media"><ChevronLeft /></button>{!video && <><button onClick={() => setZoom(value => clamp(value - .25))} aria-label="Zoom out" disabled={zoom === 1}><ZoomOut /></button><span>{Math.round(zoom * 100)}%</span><button onClick={() => setZoom(value => clamp(value + .25))} aria-label="Zoom in" disabled={zoom === 5}><ZoomIn /></button><button onClick={reset} title="Fit image"><RotateCcw /><span>Fit</span></button><button disabled={originalRequested && !failed} onClick={() => { setFailed(false); setOriginalRequested(true); }}>{loaded ? 'Original quality' : 'Load original'}</button></>}<button onClick={onDetails}>Details</button>{download && <a className="media-download-link" href={download.href} download={download.name}><Download aria-hidden="true" />Download file</a>}<button onClick={onNext} aria-label="Next media"><ChevronRight /></button></footer>
   </DialogContent></Dialog>;
 }

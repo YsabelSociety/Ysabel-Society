@@ -664,22 +664,24 @@ function BrandAvatar({ size = 'md' }: { size?: 'sm' | 'md' | 'lg' | 'xl' }) {
 }
 
 export function WorkspaceNavigation({ section, onNavigate, role = 'admin', unread = 0 }: { section: Section; onNavigate: (section: Section) => void; role?: UserRole; unread?: number }) {
-  const navItems: { label: string; value: Section; icon: typeof Grid3X3; mobileLabel?: string }[] = [
-    { label: 'Instagram Grid', value: 'feed', icon: Grid3X3, mobileLabel: 'Grid' }, { label: 'Instagram Stories', value: 'stories', icon: CirclePlay, mobileLabel: 'Stories' }, { label: 'Media Library', value: 'media', icon: Images, mobileLabel: 'Library' },
-    { label: 'Occasions', value: 'occasions', icon: CalendarHeart }, { label: 'Notes', value: 'notes', icon: NotebookPen, mobileLabel: 'Notes' },
-    { label: 'Community Captions', value: 'captions', icon: MessageCircle, mobileLabel: 'Captions' },
-    { label: 'Calendar Plan', value: 'ereza', icon: CalendarDays },
-    { label: 'Ereza Stories/ Reels', value: 'review', icon: Video },
+  const groups = ['Content', 'Planning', 'Community', 'Workspace'] as const;
+  const navItems: { label: string; value: Section; icon: typeof Grid3X3; mobileLabel?: string; group?: typeof groups[number] }[] = [
+    { label: 'Instagram Grid', value: 'feed', icon: Grid3X3, mobileLabel: 'Grid' },
+    { label: 'Instagram Stories', value: 'stories', icon: CirclePlay, mobileLabel: 'Stories' },
+    { label: 'Media Library', value: 'media', icon: Images, group: 'Content' },
+    { label: 'Occasions', value: 'occasions', icon: CalendarHeart, group: 'Planning' },
+    { label: 'Notes', value: 'notes', icon: NotebookPen, group: 'Planning' },
+    { label: 'Community Captions', value: 'captions', icon: MessageCircle, mobileLabel: 'Captions', group: 'Community' },
+    { label: 'Calendar Plan', value: 'ereza', icon: CalendarDays, mobileLabel: 'Plan', group: 'Planning' },
+    { label: 'Ereza Stories/ Reels', value: 'review', icon: Video, mobileLabel: 'Ereza Reels', group: 'Content' },
     { label: 'Reel Videos', value: 'reels', icon: Film, mobileLabel: 'Reels' },
     { label: 'Chat', value: 'chat', icon: MessagesSquare, mobileLabel: 'Chat' },
-    { label: 'Archive', value: 'archive', icon: Archive },
-    { label: 'Settings', value: 'settings', icon: Settings },
+    { label: 'Archive', value: 'archive', icon: Archive, group: 'Workspace' },
+    { label: 'Settings', value: 'settings', icon: Settings, group: 'Workspace' },
   ];
   const viewer = role !== 'admin';
-  const available = navItems.filter(item => canOpenSection(role, item.value)).map(item => viewer ? {
-    ...item, mobileLabel: item.value === 'review' ? 'Ereza Reels' : item.mobileLabel || item.label,
-  } : item);
-  const moreItems = available.filter(item => !item.mobileLabel);
+  const available = navItems.filter(item => canOpenSection(role, item.value));
+  const moreItems = viewer ? [] : available.filter(item => item.group);
   const moreActive = moreItems.some(item => item.value === section);
   const navigate = (value: Section) => {
     if (value === section) return;
@@ -691,10 +693,10 @@ export function WorkspaceNavigation({ section, onNavigate, role = 'admin', unrea
     <aside className={viewer ? 'rail rail--viewer' : 'rail'}>
       <div className="rail-brand"><BrandAvatar size="sm" /><span className="rail-brand-name">YSABEL<small>SOCIETY · CONTENT STUDIO</small></span></div>
       <nav className="rail-nav" aria-label="Workspace navigation">
-        {available.map(({ label, mobileLabel, value, icon: Icon }) => (
+        {available.map(({ label, mobileLabel, value, icon: Icon, group }) => (
           <button
             type="button"
-            className={['rail-link', !mobileLabel && 'rail-desktop-link', value === 'settings' && 'rail-settings', section === value && 'active'].filter(Boolean).join(' ')}
+            className={['rail-link', !viewer && group && 'rail-desktop-link', value === 'settings' && 'rail-settings', section === value && 'active'].filter(Boolean).join(' ')}
             key={value}
             onPointerEnter={() => preloadSection(value)}
             onFocus={() => preloadSection(value)}
@@ -708,18 +710,25 @@ export function WorkspaceNavigation({ section, onNavigate, role = 'admin', unrea
             {mobileLabel && <span className="rail-mobile-label">{mobileLabel}</span>}
           </button>
         ))}
-        {!viewer && <div className="rail-more">
+        {moreItems.length > 0 && <div className="rail-more">
           <DropdownMenu>
             <DropdownMenuTrigger type="button" className={moreActive ? 'rail-link active' : 'rail-link'} aria-label="More categories" aria-current={moreActive ? 'true' : undefined}>
               <span className="rail-icon"><MoreHorizontal aria-hidden="true" /></span>
               <span className="rail-mobile-label">More</span>
             </DropdownMenuTrigger>
             <DropdownMenuContent side="top" align="end" sideOffset={12} className="rail-more-menu" aria-label="More categories">
-              {moreItems.map(({ label, value, icon: Icon }) => <DropdownMenuItem key={value}
-                aria-current={section === value ? 'page' : undefined} onPointerEnter={() => preloadSection(value)}
-                onFocus={() => preloadSection(value)} onClick={() => navigate(value)}>
-                <Icon aria-hidden="true" /><span>{label}</span>{section === value && <Check className="rail-more-check" aria-hidden="true" />}
-              </DropdownMenuItem>)}
+              {groups.map(group => {
+                const items = moreItems.filter(item => item.group === group);
+                if (!items.length) return null;
+                return <DropdownMenuGroup key={group}>
+                  <DropdownMenuLabel>{group}</DropdownMenuLabel>
+                  {items.map(({ label, value, icon: Icon }) => <DropdownMenuItem key={value}
+                    aria-current={section === value ? 'page' : undefined} onPointerEnter={() => preloadSection(value)}
+                    onFocus={() => preloadSection(value)} onClick={() => navigate(value)}>
+                    <Icon aria-hidden="true" /><span>{label}</span>{section === value && <Check className="rail-more-check" aria-hidden="true" />}
+                  </DropdownMenuItem>)}
+                </DropdownMenuGroup>;
+              })}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>}

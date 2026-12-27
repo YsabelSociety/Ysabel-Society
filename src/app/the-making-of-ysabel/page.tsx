@@ -6,7 +6,13 @@ import styles from "./film.module.css";
 const title = "The Making of Ysabel";
 const description = "Meet the people who built Ysabel Society, from the first drawings to opening night on the rooftop in Prishtina. Watch the documentary with English subtitles.";
 const url = "https://ysabelsociety.com/the-making-of-ysabel";
-const image = "https://ysabelsociety.com/films/ysabel-share-v1.jpg";
+const image = {
+  url: "https://ysabelsociety.com/films/ysabel-share-v2.jpg",
+  type: "image/jpeg",
+  width: 1200,
+  height: 630,
+  alt: "The Making of Ysabel — a figure in red beneath the glass roof of Ysabel Society.",
+};
 
 export const metadata: Metadata = {
   title: title + " | Ysabel Society",
@@ -14,7 +20,7 @@ export const metadata: Metadata = {
   alternates: { canonical: url },
   openGraph: {
     type: "video.movie", title, description, url, siteName: "Ysabel Society",
-    images: [{ url: image, width: 1200, height: 630, alt: title }],
+    images: [image],
   },
   twitter: { card: "summary_large_image", title, description, images: [image] },
 };

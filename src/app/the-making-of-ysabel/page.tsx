@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Header from "../components/Header/Header";
 import Film from "./Film";
+import PlayCount from "./PlayCount";
 import styles from "./film.module.css";
 
 const title = "The Making of Ysabel";
@@ -36,6 +37,7 @@ export default function DocumentaryPage() {
             <path d="m2 2 10 9L22 2" stroke="currentColor" strokeWidth="1.2" />
           </svg>
         </a>
+        <PlayCount />
         <p className={styles.dedication}>
           This documentary is a tribute to everyone who contributed to the creation of Ysabel and to those who continue to shape its story today.
         </p>

@@ -27,6 +27,16 @@
   color: var(--gold);
 }
 .read:hover, .read:focus-visible { color: white; }
+.plays {
+  height: 18px;
+  margin: -16px auto clamp(24px, 2vw, 32px);
+  color: #d8c29d;
+  font: 400 11px/18px Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .15em;
+  text-transform: uppercase;
+}
+.plays span { display: inline-flex; align-items: center; gap: 9px; }
 .tribute p {
   max-width: 36em;
   margin-inline: auto;

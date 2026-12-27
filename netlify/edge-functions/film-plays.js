@@ -5,6 +5,12 @@ const key = "the-making-of-ysabel-v1";
 const endpoint = "/api/documentary-plays";
 const store = () => getStore({ name: "film-metrics", consistency: "strong" });
 
+// One-time backfill from production Netlify Observability until the deployment
+// at 2026-12-27T16:28:45.112Z. Successful f002.m4s GETs across all renditions:
+// 47 Browser + 224 Page preview (includes Instagram's in-app browser).
+// Omit Tools and Other. Subsequent requests are recorded separately in Blobs.
+const beforeCounter = 47 + 224;
+
 export function eligible(request) {
   const url = new URL(request.url);
   if (request.method !== "GET" || url.hostname !== "ysabelsociety.com") return false;
@@ -38,7 +44,10 @@ export default async function filmPlays(request, context) {
     const headers = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" };
     try {
       const state = await store().get(key, { type: "json" });
-      return Response.json({ count: state?.count ?? 0, since: state?.since ?? null }, { headers });
+      if (!Number.isSafeInteger(state?.count) || state.count < 0) {
+        return new Response(null, { status: 503, headers });
+      }
+      return Response.json({ count: beforeCounter + state.count }, { headers });
     } catch {
       return new Response(null, { status: 503, headers });
     }

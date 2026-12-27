@@ -262,6 +262,28 @@ body {
   100%{ opacity:1; transform: translateY(0);} 
 }
 
+/* Keep long titles and the expanded reservation list within the overlay. */
+.site-menu-links {
+  width: 100%;
+  max-height: calc(100dvh - 242px);
+  margin: 94px 0 148px;
+  padding: 14px 16px;
+  gap: clamp(12px, 3.6vh, 40px);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.site-menu-links > * { flex-shrink: 0; }
+.site-menu-links .menu-link-special {
+  font-size: clamp(23px, min(5.75vw, 7.2vh), 60px);
+  line-height: 1.16;
+  text-wrap: balance;
+}
+@media (max-height: 620px) {
+  .site-menu-social { display: none; }
+  .site-menu-links { margin: 84px 0 14px; max-height: calc(100dvh - 98px); gap: 12px; }
+}
+
 /* Luxury hover effect for menu links */
 .menu-link-special {
   position: relative;

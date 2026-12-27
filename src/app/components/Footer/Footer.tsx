@@ -9,6 +9,7 @@ const navigationPrimary = [
   { label: "Home", href: "/" },
   { label: "Philosophy", href: "#philosophy" },
   { label: "Menu", href: "/food-menu" },
+  { label: "The Making of Ysabel", href: "/the-making-of-ysabel" },
 ];
 
 const navigationSecondary = [

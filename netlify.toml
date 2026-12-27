@@ -1,3 +1,18 @@
+[[headers]]
+  for = "/films/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/films/ysabel-v1/:quality/stream.m3u8"
+  [headers.values]
+    Content-Type = "application/vnd.apple.mpegurl"
+
+[[headers]]
+  for = "/films/ysabel-v1/master.m3u8"
+  [headers.values]
+    Content-Type = "application/vnd.apple.mpegurl"
+
 # These public Vite assets have content hashes in their filenames.
 # Keep private reports and mutable application HTML outside this rule.
 [[headers]]

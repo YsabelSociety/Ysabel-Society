@@ -1,1 +1,4 @@
 public/library/newsletters/afterwork-sunset/menu.pdf binary
+public/films/**/*.m4s binary
+public/films/**/*.mp4 binary
+public/films/**/*.m3u8 text eol=lf

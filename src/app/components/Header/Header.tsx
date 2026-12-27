@@ -8,6 +8,7 @@ import { FiPhone } from "react-icons/fi";
 const menuItems = [
   { label: "MENU", href: "/food-menu", type: "link", bgImage: "/assets/ysabel-1.png" },
   { label: "RESERVATION", href: "#reservation", bgImage: "/assets/ysabel-2.png" },
+  { label: "The Making of Ysabel", href: "/the-making-of-ysabel", type: "link", bgImage: "/films/ysabel-poster-v1.webp" },
   { label: "NEWSLETTERS", href: "/newsletters", type: "link", bgImage: "/library/newsletters/afterwork-sunset/assets/sunset-painting-v15-2400.webp" },
 ];
 
@@ -548,7 +549,7 @@ const Header = ({ menuType = null }: HeaderProps) => {
       {/* Fullscreen overlay menu with enter/exit animations */}
       {isOverlayVisible && (
         <div 
-          className={`${overlayClass} fixed inset-0 w-full h-full z-40 flex flex-col justify-center items-center`}
+          className={`${overlayClass} fixed inset-0 w-full h-full z-[60] flex flex-col justify-center items-center`}
           style={{
             backgroundImage: hoveredMenuItem 
               ? `url(${menuItems.find(item => item.label === hoveredMenuItem)?.bgImage})`
@@ -586,7 +587,7 @@ const Header = ({ menuType = null }: HeaderProps) => {
           </svg>
 
           </button>
-          <nav className="relative z-10 flex flex-col gap-10 items-center mt-16 px-6 text-center">
+          <nav className="site-menu-links relative z-10 flex flex-col items-center text-center">
             {menuItems.map((item) => {
               if (item.label === "RESERVATION") {
                 return (
@@ -727,7 +728,7 @@ const Header = ({ menuType = null }: HeaderProps) => {
                   key={item.label}
                   onMouseEnter={() => setHoveredMenuItem(item.label)}
                   onMouseLeave={() => setHoveredMenuItem(null)}
-                  className="menu-link-special text-[#BDBDB9] font-rhiffiral text-3xl md:text-6xl tracking-widest transition-all relative z-10"
+                  className="menu-link-special text-[#BDBDB9] font-rhiffiral text-3xl md:text-6xl tracking-widest transition-all relative z-10 uppercase"
                   onClick={handleClose}
                 >
                   <span className="reveal-wrap">
@@ -740,7 +741,7 @@ const Header = ({ menuType = null }: HeaderProps) => {
             })}
           </nav>
           {/* Logo and Social Icons bottom center */}
-          <div className="absolute bottom-3 left-1/2 transform -translate-x-1/2 z-10 flex flex-col items-center gap-6">
+          <div className="site-menu-social absolute bottom-3 left-1/2 transform -translate-x-1/2 z-10 flex flex-col items-center gap-6">
             <Image
               src="/assets/ysabel-text.png"
               alt="Ysabel Logo Overlay"

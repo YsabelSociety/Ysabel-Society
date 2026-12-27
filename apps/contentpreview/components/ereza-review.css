@@ -62,7 +62,7 @@
   stroke-width: 1.45;
   transition: background 150ms ease;
 }
-.ereza-review-card:hover .ereza-review-poster svg, .ereza-review-play:hover .ereza-review-poster svg { background: #182117e8; }
+.ereza-review-card:hover .ereza-review-poster svg, .ereza-review-play:hover svg { background: #182117e8; }
 .ereza-review-card strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
 .ereza-review-card > span:not(.ereza-review-poster) { display: flex; align-items: center; gap: 4px; color: #616b5b; font-size: 12px; }
 .ereza-review-card > span:not(.ereza-review-poster) svg { flex: 0 0 12px; width: 12px; height: 12px; }
@@ -78,9 +78,9 @@
 .ereza-review-submit-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .ereza-review-player { position: relative; height: min(65dvh, 570px); overflow: hidden; border-radius: 6px; background: #161d16; }
 .ereza-review-player video { display: block; width: 100%; height: 100%; object-fit: contain; }
-.ereza-review-play { position: absolute; inset: 0; cursor: pointer; }
+.ereza-review-play { position: absolute; inset: 0; display: grid; place-items: center; color: #f5f5ed; cursor: pointer; }
 .ereza-review-play:focus-visible { outline: 2px solid #c7dcac; outline-offset: -4px; }
-.ereza-review-play .ereza-review-poster { width: 100%; height: 100%; background: #161d16; }
-.ereza-review-play .ereza-review-poster img { object-fit: contain; }
-.ereza-review-play .ereza-review-poster svg { width: 56px; height: 56px; padding: 9px; }
+.ereza-review-play svg { width: 56px; height: 56px; padding: 9px; border-radius: 50%; background: #182117b8; }
+.ereza-review-play[aria-busy='true'] { cursor: progress; }
+.ereza-review-play span { padding: 8px 12px; border-radius: 5px; background: #182117e8; font-size: 13px; }
 @media (prefers-reduced-motion: reduce) { .ereza-review-poster svg { transition: none; } }

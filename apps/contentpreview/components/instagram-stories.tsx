@@ -10,6 +10,7 @@ import { groupStoriesByDay, moveStory, shortDate, STORY_DAYS, storyDate, storyDa
 import { storyWeekLoader, type StoryMediaAsset as Media, type StoryWeek as Week, type StoryWeekSummary as WeekSummary } from '@/lib/story-week-loader';
 import { chatFrame, seekChatFrame, type ChatRole, type ContentRef } from '@/lib/team-chat';
 import PreviewReply, { PreviewReplyButton } from '@/components/preview-reply';
+import { videoPlaybackSource } from '@/lib/video-preview';
 import './instagram-stories.css';
 import './story-day-layout.css';
 
@@ -22,7 +23,7 @@ function source(asset: Media, variant?: string) {
 }
 function StoryMedia({ asset, fit = 'cover', full = false, onReady, onEnded, atMs }: { asset: Media; fit?: 'cover' | 'contain'; full?: boolean; onReady?: () => void; onEnded?: () => void; atMs?: number }) {
   if (video(asset)) return full
-    ? <video key={asset.id} style={{ objectFit: fit }} src={source(asset)} poster={atMs === undefined ? source(asset, 'thumbnail') : undefined} controls autoPlay={atMs === undefined} playsInline preload="auto" onEnded={onEnded} onLoadedData={onReady} onLoadedMetadata={event => seekChatFrame(event.currentTarget, atMs)} />
+    ? <video key={asset.id} style={{ objectFit: fit }} src={videoPlaybackSource(source(asset))} poster={atMs === undefined ? source(asset, 'thumbnail') : undefined} controls autoPlay={atMs === undefined} playsInline preload="auto" onEnded={onEnded} onLoadedData={onReady} onLoadedMetadata={event => seekChatFrame(event.currentTarget, atMs)} />
     : <><img src={source(asset, 'thumbnail')} alt={asset.name} loading="lazy" decoding="async" onError={event => { event.currentTarget.style.visibility = 'hidden'; }} /><span className="story-video-mark"><Play size={18} />Video</span></>;
   if (full) return <img src={source(asset, 'display')} alt={asset.name} style={{ objectFit: fit }} onLoad={onReady} onError={event => { const img = event.currentTarget; if (!img.dataset.fallback) { img.dataset.fallback = '1'; img.src = source(asset); } }} />;
   const thumbnail = source(asset, 'thumbnail');

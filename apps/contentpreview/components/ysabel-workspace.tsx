@@ -48,6 +48,7 @@ import { mediaRequestError, validatePublishMedia, type UploadTask } from '@/lib/
 import { LOGIN_SCENE } from '@/lib/login-scene-config';
 import { loadPreview, MediaThumbnail, ProgressiveImage, useMediaVisibility } from '@/components/media-preview';
 import { bindSlideVideoPlayback, currentGridVideo, pauseOtherPreviewVideos, playVideoWithSound, type SlideVideoPlayback } from '@/lib/slide-video-playback';
+import { maxPlaybackCopySize, playbackCopyThreshold, previewEncoding, videoPlaybackSource } from '@/lib/video-preview';
 import { usePreviewView } from '@/lib/use-preview-view';
 import { bindFeedPointerDrag } from '@/lib/feed-pointer-drag';
 import { createWorkspaceLoader } from '@/lib/workspace-loader';
@@ -427,25 +428,25 @@ async function getVideoConverter() {
   return videoConverterPromise;
 }
 
-async function transcodeVideo(file: File, review = false) {
+async function transcodeVideo(file: File, preview = false) {
   const converter = await getVideoConverter();
   const token = crypto.randomUUID().replaceAll('-', '');
   const inputName = `input-${token}.${fileExtension(file.name) || 'video'}`;
-  const mountPoint = `/review-${token}`;
+  const mountPoint = `/video-${token}`;
   const outputName = `output-${token}.mp4`;
   let mounted = false;
   try {
-    if (review) {
-      await converter.createDir(mountPoint);
-      await converter.mount('WORKERFS' as import('@ffmpeg/ffmpeg').FFFSType, { blobs: [{ name: inputName, data: file }] }, mountPoint);
-      mounted = true;
-    } else await converter.writeFile(inputName, new Uint8Array(await file.arrayBuffer()));
+    await converter.createDir(mountPoint);
+    await converter.mount('WORKERFS' as import('@ffmpeg/ffmpeg').FFFSType, { blobs: [{ name: inputName, data: file }] }, mountPoint);
+    mounted = true;
     const result = await converter.exec([
-      '-i', mounted ? mountPoint + '/' + inputName : inputName,
+      '-i', mountPoint + '/' + inputName,
       '-map', '0:v:0', '-map', '0:a:0?',
-      '-vf', review ? "scale=w='min(1280,iw)':h='min(1280,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2" : "scale=w='min(1920,iw)':h='min(1920,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
-      '-c:v', 'libx264', '-preset', review ? 'ultrafast' : 'veryfast', '-crf', review ? '23' : '20', '-pix_fmt', 'yuv420p',
-      '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart',
+      ...(preview ? previewEncoding : [
+        '-vf', "scale=w='min(1920,iw)':h='min(1920,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart',
+      ]),
       outputName,
     ], 15 * 60 * 1000);
     if (result !== 0) throw new Error('Video conversion failed');
@@ -455,11 +456,11 @@ async function transcodeVideo(file: File, review = false) {
     return new File([bytes], file.name.replace(/\.[^.]+$/, '') + '.mp4', { type: 'video/mp4', lastModified: file.lastModified });
   } finally {
     if (mounted) await converter.unmount(mountPoint).catch(() => undefined);
-    await Promise.allSettled([review ? converter.deleteDir(mountPoint) : converter.deleteFile(inputName), converter.deleteFile(outputName)]);
+    await Promise.allSettled([converter.deleteDir(mountPoint), converter.deleteFile(outputName)]);
   }
 }
 
-function prepareReviewVideo(file: File) {
+function preparePlaybackVideo(file: File) {
   const task = videoConversionQueue.then(() => transcodeVideo(file, true));
   videoConversionQueue = task.then(() => undefined, () => undefined);
   return task;
@@ -737,20 +738,21 @@ export function WorkspaceNavigation({ section, onNavigate, role = 'admin', unrea
   );
 }
 
-const AssetVisual = memo(function AssetVisual({ asset, contain = false, original = false, defer = false, playback = 'manual' }: { asset: Asset; contain?: boolean; original?: boolean; defer?: boolean; playback?: SlideVideoPlayback }) {
+const AssetVisual = memo(function AssetVisual({ asset, contain = false, original = false, defer = false, playback = 'manual', warmVideo = false }: { asset: Asset; contain?: boolean; original?: boolean; defer?: boolean; playback?: SlideVideoPlayback; warmVideo?: boolean }) {
   const { ref, visible } = useMediaVisibility(defer);
   const videoRef = useRef<HTMLVideoElement>(null);
   const isVideo = isVideoAsset(asset);
   const isBrand = asset.id.includes('mark') || asset.id.includes('wordmark');
-  const [videoSource, setVideoSource] = useState(asset.url);
+  const preferredVideo = videoPlaybackSource(asset.url);
+  const [videoSource, setVideoSource] = useState(preferredVideo);
   const [videoPoster, setVideoPoster] = useState(mediaVariantUrl(asset.url, 'thumbnail') || undefined);
   const [videoRecovering, setVideoRecovering] = useState(false);
   const [videoPlaybackBlocked, setVideoPlaybackBlocked] = useState(false);
   useEffect(() => {
-    setVideoSource(asset.url);
+    setVideoSource(preferredVideo);
     setVideoPoster(mediaVariantUrl(asset.url, 'thumbnail') || undefined);
     setVideoRecovering(false);
-  }, [asset.url]);
+  }, [asset.url, preferredVideo]);
   useEffect(() => {
     const video = videoRef.current;
     setVideoPlaybackBlocked(false);
@@ -772,10 +774,11 @@ const AssetVisual = memo(function AssetVisual({ asset, contain = false, original
       {visible && <video
         ref={videoRef} data-grid-video data-slide-playback={playback} src={videoSource} poster={videoPoster} loop playsInline controls={contain}
         onPlay={event => { setVideoPlaybackBlocked(false); pauseOtherPreviewVideos(event.currentTarget); }}
-        preload={playback === 'active' ? 'auto' : contain ? 'metadata' : 'none'}
+        preload={contain || playback === 'active' ? 'auto' : warmVideo ? 'metadata' : 'none'}
         className={'asset-media' + (original ? ' asset-media--original' : '')} style={style}
-        onError={() => {
-          if (videoRecovering || videoSource !== asset.url || asset.id.startsWith('local-') || !asset.url.startsWith('/contentpreview/api/media/')) return;
+        onError={event => {
+          if (videoSource === preferredVideo && preferredVideo !== asset.url) { setVideoSource(asset.url); return; }
+          if (event.currentTarget.error?.code !== MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED || videoRecovering || videoSource !== asset.url || asset.id.startsWith('local-') || !asset.url.startsWith('/contentpreview/api/media/')) return;
           setVideoRecovering(true);
           void recoverLegacyVideo(asset).then((recovered) => {
             if (recovered) { setVideoSource(recovered.source); setVideoPoster(recovered.poster); }
@@ -880,7 +883,13 @@ const CarouselVisual = memo(function CarouselVisual({ asset, assets, contain = f
         onScroll={(event) => { if (event.currentTarget.clientWidth) activate(Math.round(event.currentTarget.scrollLeft / event.currentTarget.clientWidth)); }}
         onClick={(event) => { if (suppressClick.current) { event.preventDefault(); event.stopPropagation(); } }}
       >
-        {slides.map((slide, index) => <span className="carousel-slide" data-active-slide={index === active} data-slide-id={slide.id} key={slide.id + '-' + index}>{Math.abs(index - active) <= 1 && <AssetVisual asset={slide} contain={contain && index === active} defer={defer || index !== active} playback={index !== active ? 'inactive' : hasNavigated ? 'active' : 'manual'} />}</span>)}
+        {slides.map((slide, index) => {
+          const warmVideo = contain && index === active + 1 && isVideoAsset(slide);
+          return <span className="carousel-slide" data-active-slide={index === active} data-slide-id={slide.id} key={slide.id + '-' + index}>
+            {Math.abs(index - active) <= 1 && <AssetVisual asset={slide} contain={contain && index === active} defer={!warmVideo && (defer || index !== active)}
+              warmVideo={warmVideo} playback={index !== active ? 'inactive' : hasNavigated ? 'active' : 'manual'} />}
+          </span>;
+        })}
       </span>
       <span className="carousel-navigation" onPointerDown={event => event.stopPropagation()}>
         <button className="carousel-control carousel-control--previous" type="button" aria-label="Previous slide" disabled={active === 0} onClick={(event) => { event.stopPropagation(); goTo(active - 1); }}><ChevronLeft /></button>
@@ -2221,6 +2230,15 @@ export default function YsabelWorkspace() {
       const saved = await response.json() as Asset;
       if (!uploadRecords.current.has(id)) { URL.revokeObjectURL(preview); return; }
       if (!saved.id || saved.id.startsWith('local-')) throw new Error('The server did not confirm this upload. Please retry.');
+      if (isVideoFile(file) && file.size >= playbackCopyThreshold) {
+        // The original is already durable. Keep compression and transfer off
+        // the upload queue so a large video never delays the next file.
+        const endpoint = `https://ysabel-society-media-preview.arberhalili1.chatgpt.site/api/media/${encodeURIComponent(saved.id)}/video?variant=playback`;
+        void preparePlaybackVideo(file).then(copy => {
+          if (copy.size >= file.size || copy.size > maxPlaybackCopySize) return;
+          return fetch(endpoint, { method: 'POST', headers: { Authorization: 'Bearer ' + uploadToken, 'Content-Type': 'video/mp4' }, body: copy });
+        }).catch(() => undefined);
+      }
       const normalized = { ...saved, url: mediaUrl({ ...saved, url: '/contentpreview/api/media/' + saved.id }) };
       if (record.replacementId) {
         const previous = latestAssets.current.find(item => item.id === record.replacementId);
@@ -3054,10 +3072,10 @@ export default function YsabelWorkspace() {
 
         {canEdit && section === 'occasions' && <SectionLoader><OccasionsCalendar /></SectionLoader>}
         {(canEdit || userRole === 'ereza') && (erezaOpened || section === 'ereza') && <div style={{ display: section === 'ereza' ? 'grid' : 'none', minHeight: 0 }}><SectionLoader><ErezaPlanning token={authToken} isAdmin={canEdit} today={today} active={section === 'ereza'} /></SectionLoader></div>}
-        {userRole && userRole !== 'captions' && (reviewOpened || section === 'review') && <div style={{ display: section === 'review' ? 'grid' : 'none', minHeight: 0 }}><SectionLoader><ErezaReview token={authToken} canUpload={userRole === 'ereza'} active={section === 'review'} today={today} prepareVideo={prepareReviewVideo} role={userRole} chatTarget={chatTarget} onTargetHandled={clearChatTarget} /></SectionLoader></div>}
+        {userRole && userRole !== 'captions' && (reviewOpened || section === 'review') && <div style={{ display: section === 'review' ? 'grid' : 'none', minHeight: 0 }}><SectionLoader><ErezaReview token={authToken} canUpload={userRole === 'ereza'} active={section === 'review'} today={today} prepareVideo={preparePlaybackVideo} role={userRole} chatTarget={chatTarget} onTargetHandled={clearChatTarget} /></SectionLoader></div>}
         {(userRole === 'admin' || userRole === 'viewer') && (reelsOpened || section === 'reels') && <div style={{ display: section === 'reels' ? 'grid' : 'none', minHeight: 0 }}>
           <SectionLoader><ErezaReview reels token={authToken} canUpload={userRole === 'admin'} active={section === 'reels'}
-            today={today} prepareVideo={prepareReviewVideo} role={userRole} chatTarget={chatTarget} onTargetHandled={clearChatTarget}
+            today={today} prepareVideo={preparePlaybackVideo} role={userRole} chatTarget={chatTarget} onTargetHandled={clearChatTarget}
             onOpenChat={() => openChat(userRole === 'admin' ? 'viewer' : 'admin')} /></SectionLoader></div>}
 
         {canEdit && section === 'notes' && <section className="notes-page">

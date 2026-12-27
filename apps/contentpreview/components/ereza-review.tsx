@@ -8,6 +8,7 @@ import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescript
 import { UploadProgress } from '@/components/upload-status';
 import { shortDate, storyDate, storyDayLabel, weekOf, weekTitle, STORY_DAYS } from '@/lib/stories';
 import { captureVideoCover } from '@/lib/video-cover';
+import { playbackCopyThreshold } from '@/lib/video-preview';
 import { chatFrame, seekChatFrame, type ChatRole, type ContentRef } from '@/lib/team-chat';
 import PreviewReply, { PreviewReplyButton } from '@/components/preview-reply';
 import './ereza-review.css';
@@ -27,11 +28,11 @@ const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', 
 const day = new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Europe/Tirane' });
 const dayTitle = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
 const postingLabel = (value: string) => dayTitle.format(new Date(value + 'T12:00:00Z'));
-function ReviewCover({ id, reels, eager = false }: { id: string; reels: boolean; eager?: boolean }) {
-  const { ref, visible } = useMediaVisibility(!eager);
+function ReviewCover({ id, reels }: { id: string; reels: boolean }) {
+  const { ref, visible } = useMediaVisibility(true);
   const [missing, setMissing] = useState(false);
   const [frame, setFrame] = useState<string | null>(null);
-  const [seen, setSeen] = useState(eager);
+  const [seen, setSeen] = useState(false);
   useEffect(() => { if (visible) setSeen(true); }, [visible]);
   useEffect(() => {
     if (!missing || !seen) return;
@@ -59,20 +60,23 @@ function ReviewPlayer({ id, title, token, role, reels, startFrame, startReply }:
 }) {
   const player = useRef<HTMLVideoElement>(null);
   const [started, setStarted] = useState(startFrame !== undefined);
+  const [starting, setStarting] = useState(false);
   const kind = reels ? 'reel' : 'review';
   const [reply, setReply] = useState<ContentRef | null>(() => startReply ? { kind, scope: '', id } : null);
   const [error, setError] = useState('');
-  const showError = () => setError('This video could not be played. Please try again.');
+  const showError = () => { setStarting(false); setError('This video could not be played. Please try again.'); };
   return <>
     <div className="ereza-review-player">
-      <video ref={player} src={reviewSource(id, reels)} aria-label={title} aria-hidden={!started}
-        tabIndex={started ? 0 : -1} controls={started} playsInline preload={startFrame === undefined ? 'none' : 'auto'}
+      <video ref={player} src={reviewSource(id, reels)} poster={startFrame === undefined ? reviewSource(id, reels, 'variant=poster') : undefined}
+        aria-label={title} aria-hidden={!started} tabIndex={started ? 0 : -1} controls={started} playsInline preload="auto"
         onLoadedMetadata={event => seekChatFrame(event.currentTarget, startFrame)}
-        onPlaying={() => { setStarted(true); setError(''); }} onError={showError} />
-      {!started && <button type="button" className="ereza-review-play" aria-label={'Play ' + title} onClick={() => {
+        onPlaying={() => { setStarted(true); setStarting(false); setError(''); }} onError={showError} />
+      {!started && <button type="button" className="ereza-review-play" aria-label={'Play ' + title} aria-busy={starting} disabled={starting} onClick={() => {
         setError('');
+        setStarting(true);
+        if (player.current?.error) player.current.load();
         void player.current?.play().catch(showError);
-      }}><ReviewCover id={id} reels={reels} eager /></button>}
+      }}>{starting ? <span role="status">Loading video…</span> : <CirclePlay aria-hidden="true" />}</button>}
     </div>
     {error && <p className="ereza-review-error" role="alert">{error}</p>}
     {reply ? <PreviewReply token={token} role={role} target={reply} onClose={() => setReply(null)} /> :
@@ -224,10 +228,17 @@ export default function ErezaReview({ token, canUpload, active, today, prepareVi
             ? current : { title, phase, index, total, percent });
         status('Preparing video');
         if (!task.prepared) {
-          if (await isCompatibleMp4(task.file)) task.prepared = task.file;
+          const compatible = await isCompatibleMp4(task.file);
+          if (compatible && task.file.size < playbackCopyThreshold) task.prepared = task.file;
           else {
-            try { task.prepared = await prepareVideo(task.file); }
-            catch { throw new Error(`This device could not convert “${title}”. Try a desktop browser or export an H.264 MP4.`); }
+            try {
+              status('Optimizing for playback');
+              const copy = await prepareVideo(task.file);
+              task.prepared = compatible && task.file.size <= copy.size ? task.file : copy;
+            } catch {
+              if (!compatible) throw new Error(`This device could not convert “${title}”. Try a desktop browser or export an H.264 MP4.`);
+              task.prepared = task.file;
+            }
           }
         }
         if (!task.cover) {

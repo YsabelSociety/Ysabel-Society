@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, Download, Expand, FileText, Image, Play } from 'lucide-react';
 import { useMediaVisibility } from '@/components/media-preview';
 import { captureVideoCover } from '@/lib/video-cover';
+import { videoPlaybackSource } from '@/lib/video-preview';
 import { CHAT_ENDPOINT, seekChatFrame, type ChatAttachment, type ChatContent } from '@/lib/team-chat';
 
 function ChatVisual({ source, poster, video = false, fallbackFrame = false, label, atMs, openPreview }: {
@@ -55,7 +56,7 @@ export function ChatContentMedia({ content, openPost }: { content: ChatContent; 
   const atMs = content.anchor?.slideId ? (anchorIndex === position ? content.anchor.atMs : undefined) :
     (position === 0 ? content.anchor?.atMs : undefined);
   return <div className="chat-content-media">
-    <ChatVisual key={item.id + '-' + position} source={source} poster={poster} video={item.video} fallbackFrame
+    <ChatVisual key={item.id + '-' + position} source={item.video && !review ? videoPlaybackSource(source) : source} poster={poster} video={item.video} fallbackFrame
       label={openPost ? (media.length > 1 ? `Open post at slide ${position + 1} of ${media.length}` : 'Open shared post') : content.title}
       atMs={atMs} openPreview={openPost && (() => openPost(item.id, atMs))} />
     {media.length > 1 && <div className="chat-slides" aria-label="Post slides">

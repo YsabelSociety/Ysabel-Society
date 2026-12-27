@@ -28,15 +28,24 @@
 }
 .read:hover, .read:focus-visible { color: white; }
 .plays {
-  height: 18px;
-  margin: -16px auto clamp(24px, 2vw, 32px);
-  color: #d8c29d;
+  position: absolute;
+  left: max(clamp(20px, 3vw, 52px), env(safe-area-inset-left));
+  bottom: max(clamp(20px, 4svh, 42px), env(safe-area-inset-bottom));
+  color: #e6d4b3;
+  text-shadow: 0 1px 5px #000;
   font: 400 11px/18px Arial, sans-serif;
   font-variant-numeric: tabular-nums;
-  letter-spacing: .15em;
+  letter-spacing: .13em;
   text-transform: uppercase;
 }
-.plays span { display: inline-flex; align-items: center; gap: 9px; }
+.plays > span { display: flex; align-items: center; gap: 7px; }
+.shortEstimate { display: none; }
+@media (max-width: 560px) {
+  .plays { left: 16px; bottom: max(15px, env(safe-area-inset-bottom)); font-size: 10px; letter-spacing: .08em; }
+  .plays > span { gap: 4px; }
+  .fullEstimate { display: none; }
+  .shortEstimate { display: inline; text-decoration: none; }
+}
 .tribute p {
   max-width: 36em;
   margin-inline: auto;

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type Hls from "hls.js";
 import { FiArrowLeft, FiMaximize, FiMinimize, FiPause, FiPlay, FiRefreshCw, FiVolume2, FiVolumeX } from "react-icons/fi";
 import styles from "./film.module.css";
+import PlayCount from "./PlayCount";
 
 const source = "/films/ysabel-v1/master.m3u8";
 const runtime = 928.76;
@@ -193,6 +194,7 @@ export default function Film() {
           <span>{resume ? formatTime(time) : lengthLabel}</span>
         </button>
       </div>
+      {!active && <PlayCount />}
       <div
         className={styles.stage}
         data-active={active}

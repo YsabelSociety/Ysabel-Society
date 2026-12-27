@@ -17,7 +17,7 @@ export default function PlayCount() {
       running = true;
       try {
         const response = await fetch("/api/documentary-plays", {
-          cache: "no-store", credentials: "omit", signal: controller.signal,
+          cache: "no-store", credentials: "omit", signal: controller.signal, priority: "low",
         });
         if (!response.ok) return;
         const { count } = await response.json();
@@ -53,7 +53,7 @@ export default function PlayCount() {
           <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none">
             <path d="M4 2.5 13 8l-9 5.5Z" stroke="currentColor" strokeLinejoin="round" />
           </svg>
-          {plays.toLocaleString("en-US")} estimated {plays === 1 ? "play" : "plays"}
+          <span>{plays.toLocaleString("en-US")} <span className={styles.fullEstimate}>estimated</span><abbr className={styles.shortEstimate} title="Estimated">est.</abbr> {plays === 1 ? "play" : "plays"}</span>
         </span>
       )}
     </div>

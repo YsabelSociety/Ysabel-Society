@@ -9,9 +9,9 @@ export const newsletterArchive = [
     description:
       "A pre-New Year rendezvous at Ysabel Garden. Join us on 31 December, from 12:00 to 18:00, for music, good company and a toast to the year we have shared.",
     href: "/library/newsletters/new-year-opening-act/index.html",
-    image: "/library/newsletters/new-year-opening-act/assets/opening-act-poster-v3.jpg",
-    imageAlt: "A dancer in a flowing red skirt in the warm classical interiors of Ysabel Garden",
-    imagePosition: "50% 46%",
+    image: "/library/newsletters/new-year-opening-act/assets/opening-act-selected-portrait-v1.jpg",
+    imageAlt: "A woman in a red skirt holding a coupe glass in the warm classical interiors of Ysabel Garden",
+    imagePosition: "50% 76%",
   },
   {
     id: "festive-season",
@@ -82,3 +82,4 @@ export const newsletterArchive = [
     imagePosition: "50% 55%",
   },
 ] as const;
+

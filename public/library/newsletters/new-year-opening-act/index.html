@@ -89,7 +89,7 @@
 <body>
   <main class="newsletter">
     <header class="hero" aria-label="New Year: The Opening Act">
-      <video class="film" autoplay loop muted playsinline preload="auto" poster="assets/opening-act-poster-v3.jpg" aria-label="A dancer in a flowing red skirt at Ysabel Garden"><source src="assets/opening-act-dance-v3.mp4" type="video/mp4"></video>
+      <video class="film" autoplay loop playsinline preload="auto" poster="assets/opening-act-poster-v3.jpg" aria-label="A dancer in a flowing red skirt at Ysabel Garden"><source src="assets/opening-act-dance-v3.mp4" type="video/mp4"></video>
       <a class="brand" href="https://ysabelsociety.com/" aria-label="Ysabel Society"><img src="assets/ysabel-society.svg" width="148" height="107" alt="Ysabel Society"></a>
       <div class="hero-copy">
         <p class="date"><time datetime="2026-12-31">31 December</time></p>
@@ -99,7 +99,7 @@
         <svg class="pause-icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 1h3v10H2zm5 0h3v10H7z"/></svg>
         <svg class="play-icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1l8 5-8 5z"/></svg>
       </button>
-      <button class="motion-control sound-control" type="button" aria-label="Turn sound on" aria-pressed="false" data-muted="true">
+      <button class="motion-control sound-control" type="button" aria-label="Turn sound off" aria-pressed="true" data-muted="false">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6h3l4-3v10l-4-3H2z"/><path class="muted-cross" d="m11 6 3 4m0-4-3 4"/><path class="sound-wave" d="M11 5a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10"/></svg>
       </button>
     </header>
@@ -117,16 +117,56 @@
   <script>
     (()=>{
       const film=document.querySelector('.film'),control=document.querySelector('.motion-control:not(.sound-control)'),sound=document.querySelector('.sound-control');
-      const update=()=>{const paused=film.paused;control.dataset.paused=String(paused);control.setAttribute('aria-label',paused?'Play motion':'Pause motion');control.setAttribute('aria-pressed',String(paused));};
-      control.addEventListener('click',()=>{if(film.paused){film.play().catch(()=>{});}else{film.pause();}});
-      film.addEventListener('play',update);film.addEventListener('pause',update);
+      let userPaused=false,wantsAudio=true,playTicket=0,listening=false;
+      const gestures=['click','pointerup','touchend','keydown'];
+      const updateMotion=()=>{const paused=film.paused;control.dataset.paused=String(paused);control.setAttribute('aria-label',paused?'Play motion':'Pause motion');control.setAttribute('aria-pressed',String(paused));};
       const updateSound=()=>{sound.dataset.muted=String(film.muted);sound.setAttribute('aria-label',film.muted?'Turn sound on':'Turn sound off');sound.setAttribute('aria-pressed',String(!film.muted));};
-      sound.addEventListener('click',()=>{film.muted=!film.muted;if(film.paused){film.play().catch(update);}updateSound();});film.addEventListener('volumechange',updateSound);updateSound();
-      const preference=matchMedia('(prefers-reduced-motion: reduce)');
-      const explicitPlay=true;
-      if(preference.matches&&!explicitPlay){film.removeAttribute('autoplay');film.pause();film.currentTime=2;update();}else{film.muted=true;film.play().catch(update);}
-      preference.addEventListener('change',e=>{if(e.matches){film.pause();}else{film.play().catch(update);}});
+      const stopListening=()=>{if(!listening)return;gestures.forEach(name=>document.removeEventListener(name,onGesture,true));listening=false;};
+      const listenForSound=()=>{if(listening||!wantsAudio)return;gestures.forEach(name=>document.addEventListener(name,onGesture,{capture:true,passive:true}));listening=true;};
+      async function startWithSound(){
+        if(userPaused)return;
+        const ticket=++playTicket;
+        film.defaultMuted=false;film.muted=false;film.volume=1;updateSound();
+        try{
+          await film.play();
+          if(ticket!==playTicket)return;
+          stopListening();updateMotion();updateSound();
+        }catch(error){
+          if(ticket!==playTicket||userPaused)return;
+          film.muted=true;updateSound();listenForSound();
+          try{await film.play();}catch(_){}
+          if(ticket===playTicket)updateMotion();
+        }
+      }
+      function onGesture(event){
+        if(!wantsAudio||userPaused)return;
+        if(event.target instanceof Element&&event.target.closest('button'))return;
+        if(!film.muted&&!film.paused)return;
+        startWithSound();
+      }
+      control.addEventListener('click',()=>{
+        if(film.paused){
+          userPaused=false;
+          if(wantsAudio){startWithSound();}else{++playTicket;film.play().catch(updateMotion);}
+        }else{userPaused=true;++playTicket;film.pause();}
+        updateMotion();
+      });
+      sound.addEventListener('click',()=>{
+        if(film.muted){wantsAudio=true;userPaused=false;startWithSound();}
+        else{wantsAudio=false;++playTicket;stopListening();film.muted=true;updateSound();}
+      });
+      film.addEventListener('play',updateMotion);film.addEventListener('pause',updateMotion);film.addEventListener('volumechange',updateSound);
+      document.addEventListener('visibilitychange',()=>{
+        if(document.hidden||userPaused||!film.paused)return;
+        if(wantsAudio){startWithSound();}else{film.play().catch(updateMotion);}
+      });
+      window.addEventListener('pageshow',()=>{
+        if(userPaused||!film.paused)return;
+        if(wantsAudio){startWithSound();}else{film.play().catch(updateMotion);}
+      });
+      listenForSound();startWithSound();
     })();
   </script>
 </body>
 </html>
+

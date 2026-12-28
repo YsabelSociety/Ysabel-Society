@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#1b1210">
+  <meta name="description" content="New Year: The Opening Act. A pre-New Year rendezvous at Ysabel Garden, 31 December, 12:00–18:00.">
+  <title>New Year: The Opening Act · Ysabel Garden</title>
+  <style>
+    @font-face{font-family:OpeningDidot;src:url("assets/didot.ttf") format("truetype");font-style:normal;font-weight:400;font-display:swap}
+    @font-face{font-family:OpeningGaramond;src:url("assets/garamond.ttf") format("truetype");font-style:normal;font-weight:400;font-display:swap}
+    @font-face{font-family:OpeningGaramond;src:url("assets/garamond-italic.ttf") format("truetype");font-style:italic;font-weight:400;font-display:swap}
+    *{box-sizing:border-box}
+    :root{--ivory:#f2e8d8;--gold:#cdb598;--soft:#b8a48f;--wine:#572824;--espresso:#1b1210;--serif:OpeningGaramond,Garamond,Georgia,serif;--display:OpeningDidot,Didot,Georgia,serif}
+    html{background:#110c0b}
+    body{margin:0;padding:36px 20px 48px;color:var(--ivory);background:radial-gradient(ellipse at 13% 12%,rgba(100,43,31,.22),transparent 52%),radial-gradient(ellipse at 87% 50%,rgba(138,100,54,.09),transparent 55%),#110c0b;-webkit-font-smoothing:antialiased}
+    .newsletter{width:100%;max-width:680px;margin:0 auto;background:var(--espresso);overflow:hidden}
+    .hero{position:relative;isolation:isolate;width:100%;aspect-ratio:9/16;text-align:center;background:#21160e;overflow:hidden}
+    .film{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;z-index:-3}
+    .hero::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:-2;background:linear-gradient(180deg,rgba(13,10,8,.50),rgba(13,10,8,.25) 23%,rgba(13,10,8,.02) 43%,transparent 66%),radial-gradient(ellipse 80% 22% at 50% 22%,rgba(16,11,8,.36),transparent 100%)}
+    .hero::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;background:linear-gradient(180deg,transparent 69%,rgba(27,18,16,.15) 80%,rgba(27,18,16,.76) 94%,#1b1210 100%)}
+    .brand{position:absolute;top:3.5%;left:0;right:0;display:flex;justify-content:center}
+    .brand img{display:block;width:22%;max-width:148px;height:auto;filter:drop-shadow(0 1px 9px rgba(0,0,0,.28))}
+    .hero-copy{position:absolute;top:16.2%;left:24px;right:24px;text-shadow:0 2px 20px rgba(0,0,0,.66)}
+    .date{margin:0 0 23px;color:#d6c0a5;font:400 11px/1.5 Arial,Helvetica,sans-serif;letter-spacing:3.4px;text-transform:uppercase}
+    h1{margin:0;font-weight:400}
+    .new-year{display:block;margin-bottom:8px;font:italic 38px/1.08 var(--serif);color:#e2ceb2}
+    .opening-act{display:block;white-space:nowrap;font:400 clamp(32px,11.5vw,78px)/1.08 var(--display);letter-spacing:-1.5px;color:#f5ead8}
+    .motion-control{position:absolute;right:24px;bottom:41px;display:grid;place-items:center;width:30px;height:30px;border:1px solid rgba(228,205,177,.38);border-radius:50%;background:rgba(22,14,11,.18);color:#e4cdb1;cursor:pointer;opacity:.72;transition:opacity .2s}
+    .motion-control:hover,.motion-control:focus-visible{opacity:1;outline:1px solid #d9c5a8;outline-offset:3px}
+    .motion-control svg{width:10px;height:10px;fill:currentColor}
+    .sound-control{right:62px}.sound-control svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.25;stroke-linecap:round;stroke-linejoin:round}
+    .sound-wave{display:none}.sound-control[data-muted="false"] .sound-wave{display:block}.sound-control[data-muted="false"] .muted-cross{display:none}
+    .play-icon{display:none}.motion-control[data-paused="true"] .pause-icon{display:none}.motion-control[data-paused="true"] .play-icon{display:block}
+    .letter{position:relative;padding:8px 58px 0;text-align:center;background:linear-gradient(#1b1210,#1d1411);font:400 23px/1.40 var(--serif)}
+    .letter p{margin:0 auto 24px;max-width:540px}
+    .letter p:last-child{margin-bottom:0}
+    .letter em{font-style:italic;color:#ddc7aa}
+    .closing{font-style:italic;color:#ddc7aa;font-size:25px;line-height:1.34}
+    .details{padding:36px 25px 0;text-align:center;background:#1d1411}
+    .hours{margin:0;color:#edddc4;font:400 39px/1.18 var(--display);letter-spacing:-.8px}
+    .venue{margin:12px 0 0;color:var(--gold);font:italic 27px/1.2 var(--serif)}
+    .reservation{padding:28px 26px 41px;text-align:center;background:linear-gradient(#1d1411,#1a1210)}
+    .reserve{display:inline-block;padding:14px 35px 13px;border:1px solid #896a50;border-radius:4px;background:linear-gradient(120deg,rgba(97,45,36,.24),rgba(97,45,36,.05));font:400 23px/1.08 var(--serif);color:#eadbc5;text-decoration:none;transition:background .25s,border-color .25s}
+    .reserve:hover,.reserve:focus-visible{background:#45231d;border-color:#c4a282;outline:0}
+    footer{padding:2px 24px 30px;text-align:center;background:#1a1210}
+    footer a{font:400 9px/1.6 Arial,Helvetica,sans-serif;letter-spacing:2.8px;color:#b79d80;text-decoration:none}
+    footer p{margin:8px 0 0;font:400 10px/1.4 Arial,Helvetica,sans-serif;color:#968371;letter-spacing:.35px}
+    @keyframes appear{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:translateY(0)}}
+    .brand{animation:appear 1.3s .1s both}.hero-copy{animation:appear 1.5s .35s both}
+    @media(max-width:520px){
+      body{padding:0}
+      .hero-copy{left:18px;right:18px}
+      .date{font-size:8px;letter-spacing:2.6px;margin-bottom:14px}
+      .new-year{font-size:27px;margin-bottom:6px}
+      .opening-act{letter-spacing:-.85px}
+      .letter{padding:9px 30px 0;font-size:21px;line-height:1.38}
+      .letter p{margin-bottom:21px}
+      .closing{font-size:23px}
+      .details{padding-top:29px}
+      .hours{font-size:34px}
+      .venue{font-size:25px;margin-top:10px}
+      .reservation{padding:26px 24px 34px}
+      .reserve{font-size:22px;padding:13px 32px 12px}
+      .motion-control{right:18px;bottom:25px;width:27px;height:27px}
+      .sound-control{right:53px}
+      footer{padding-bottom:25px}
+    }
+    @media(prefers-reduced-motion:reduce){.brand,.hero-copy{animation:none}.reserve,.motion-control{transition:none}}
+  </style>
+  <link rel="canonical" href="https://ysabelsociety.com/library/newsletters/new-year-opening-act/index.html">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Ysabel Society">
+  <meta property="og:title" content="New Year: The Opening Act · Ysabel Garden">
+  <meta property="og:description" content="31 December · 12:00–18:00. A pre-New Year rendezvous at Ysabel Garden.">
+  <meta property="og:url" content="https://ysabelsociety.com/library/newsletters/new-year-opening-act/index.html">
+  <meta property="og:image" content="https://ysabelsociety.com/library/newsletters/new-year-opening-act/assets/opening-act-share-v1.jpg">
+  <meta property="og:image:secure_url" content="https://ysabelsociety.com/library/newsletters/new-year-opening-act/assets/opening-act-share-v1.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="New Year: The Opening Act, with the Ysabel Society logo and a dancer in a flowing red skirt">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="New Year: The Opening Act · Ysabel Garden">
+  <meta name="twitter:description" content="31 December · 12:00–18:00. A pre-New Year rendezvous at Ysabel Garden.">
+  <meta name="twitter:image" content="https://ysabelsociety.com/library/newsletters/new-year-opening-act/assets/opening-act-share-v1.jpg">
+</head>
+<body>
+  <main class="newsletter">
+    <header class="hero" aria-label="New Year: The Opening Act">
+      <video class="film" autoplay loop muted playsinline preload="auto" poster="assets/opening-act-poster-v3.jpg" aria-label="A dancer in a flowing red skirt at Ysabel Garden"><source src="assets/opening-act-dance-v3.mp4" type="video/mp4"></video>
+      <a class="brand" href="https://ysabelsociety.com/" aria-label="Ysabel Society"><img src="assets/ysabel-society.svg" width="148" height="107" alt="Ysabel Society"></a>
+      <div class="hero-copy">
+        <p class="date"><time datetime="2026-12-31">31 December</time></p>
+        <h1><span class="new-year">New Year:</span><span class="opening-act">The Opening Act</span></h1>
+      </div>
+      <button class="motion-control" type="button" aria-label="Pause motion" aria-pressed="false" data-paused="false">
+        <svg class="pause-icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 1h3v10H2zm5 0h3v10H7z"/></svg>
+        <svg class="play-icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1l8 5-8 5z"/></svg>
+      </button>
+      <button class="motion-control sound-control" type="button" aria-label="Turn sound on" aria-pressed="false" data-muted="true">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6h3l4-3v10l-4-3H2z"/><path class="muted-cross" d="m11 6 3 4m0-4-3 4"/><path class="sound-wave" d="M11 5a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10"/></svg>
+      </button>
+    </header>
+    <section class="letter" aria-label="The invitation">
+      <p>Join us at Ysabel Garden for a <em>pre-New Year rendezvous</em>, an afternoon of music, good company and a celebration of the memories we’ve created throughout the year.</p>
+      <p class="closing">A moment to appreciate what has been, raise a glass to what lies ahead, and bring another beautiful year to a close together.</p>
+    </section>
+    <section class="details" aria-label="31 December, 12:00 to 18:00, Ysabel Garden">
+      <p class="hours"><time datetime="2026-12-31T12:00:00+01:00">12:00</time> – <time datetime="2026-12-31T18:00:00+01:00">18:00</time></p>
+      <p class="venue">Ysabel Garden</p>
+    </section>
+    <div class="reservation"><a class="reserve" href="https://www.sevenrooms.com/explore/rooftopkosovo/reservations/create/search" target="_blank" rel="noopener">Reserve your table</a></div>
+    <footer><a href="https://ysabelsociety.com/">YSABEL SOCIETY</a><p>Ukshin Hoti Street, Prishtina</p></footer>
+  </main>
+  <script>
+    (()=>{
+      const film=document.querySelector('.film'),control=document.querySelector('.motion-control:not(.sound-control)'),sound=document.querySelector('.sound-control');
+      const update=()=>{const paused=film.paused;control.dataset.paused=String(paused);control.setAttribute('aria-label',paused?'Play motion':'Pause motion');control.setAttribute('aria-pressed',String(paused));};
+      control.addEventListener('click',()=>{if(film.paused){film.play().catch(()=>{});}else{film.pause();}});
+      film.addEventListener('play',update);film.addEventListener('pause',update);
+      const updateSound=()=>{sound.dataset.muted=String(film.muted);sound.setAttribute('aria-label',film.muted?'Turn sound on':'Turn sound off');sound.setAttribute('aria-pressed',String(!film.muted));};
+      sound.addEventListener('click',()=>{film.muted=!film.muted;if(film.paused){film.play().catch(update);}updateSound();});film.addEventListener('volumechange',updateSound);updateSound();
+      const preference=matchMedia('(prefers-reduced-motion: reduce)');
+      const explicitPlay=true;
+      if(preference.matches&&!explicitPlay){film.removeAttribute('autoplay');film.pause();film.currentTime=2;update();}else{film.muted=true;film.play().catch(update);}
+      preference.addEventListener('change',e=>{if(e.matches){film.pause();}else{film.play().catch(update);}});
+    })();
+  </script>
+</body>
+</html>

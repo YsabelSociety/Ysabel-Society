@@ -1,6 +1,19 @@
 // Public, published editions only. Keep the newest edition first.
 export const newsletterArchive = [
   {
+    id: "new-year-opening-act",
+    title: "New Year: The Opening Act",
+    venue: "Ysabel Garden",
+    published: "2026-12-28",
+    dateLabel: "28 December 2026",
+    description:
+      "A pre-New Year rendezvous at Ysabel Garden. Join us on 31 December, from 12:00 to 18:00, for music, good company and a toast to the year we have shared.",
+    href: "/library/newsletters/new-year-opening-act/index.html",
+    image: "/library/newsletters/new-year-opening-act/assets/opening-act-poster-v3.jpg",
+    imageAlt: "A dancer in a flowing red skirt in the warm classical interiors of Ysabel Garden",
+    imagePosition: "50% 46%",
+  },
+  {
     id: "festive-season",
     title: "Celebrating the Festive Season",
     venue: "Ysabel Garden",
